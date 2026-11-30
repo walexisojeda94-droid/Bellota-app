@@ -76,6 +76,7 @@ public class VoiceRecognitionService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         com.bellota.mascota.core.DebugLog.initialize(getApplicationContext());
+        com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Servicio de reconocimiento creado.");
         startRequested = true;
         createNotificationChannel();
     }
@@ -220,6 +221,7 @@ public class VoiceRecognitionService extends Service {
     }
 
     @Override public void onDestroy() {
+        com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Servicio de reconocimiento detenido.");
         stopRecognition();
         startRequested = false;
         super.onDestroy();
