@@ -406,8 +406,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             onlineButton.setEnabled(true);
             return;
         }
-        if (isAsleep() || !soundEnabled) {
-            status.setText("Bellota debe estar despierta y con el sonido habilitado.");
+        if (!soundEnabled) {
+            status.setText("Activá el sonido de Bellota para iniciar la voz online.");
             onlineButton.setEnabled(true);
             return;
         }
@@ -416,6 +416,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             String instructions = "Sos Bellota, una compañera virtual con personalidad propia. "
                     + "Hablá en español rioplatense natural, con respuestas conversacionales y concisas. "
                     + "Conservá continuidad y contexto. No describas acciones que no realizaste."
+                    + (isAsleep()
+                        ? " Bellota está dormida: mantené silencio y no ejecutes herramientas hasta escuchar que el usuario te llama diciendo Bellota. Si te llama por tu nombre, despertá y continuá la conversación normalmente."
+                        : "")
                     + (conversationEngine == null ? "" : conversationEngine.memoryContextForOnline());
             onlineVoiceConnecting = true;
             VoiceRecognitionService.stop(this);
@@ -476,7 +479,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                     && text != null && !text.trim().isEmpty()) {
                 if (conversationEngine != null) conversationEngine.rememberOnlineMessage(text);
                 if (petMemory != null) petMemory.remember("voz_usuario", text);
-                if (!isAsleep()) {
+                if (isAsleep() && !isForcedState() && containsWakeWord(simplify(text))) {
+                    wakeUp(true, false);
+                    userInteracted("attention", false);
+                } else if (!isAsleep()) {
                     userInteracted("attention", true);
                     if (eyes != null) eyes.reactToAttention();
                 }
