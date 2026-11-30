@@ -426,7 +426,8 @@ public class ContinuousVoiceCommands {
                 return;
             }
 
-            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {\n                DebugLog.w(TAG, "Reconocimiento informó problema de red.");
+            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                DebugLog.w(TAG, "Reconocimiento informó problema de red.");
                 long delay = Math.min(60000L, 5000L * (1L << Math.min(networkErrorCount++, 3)));
                 status(android.os.Build.VERSION.SDK_INT >= 31
                     ? "El reconocedor on-device informó un error de red. Se reintentará sin cambiar al idioma del teléfono."
@@ -435,7 +436,8 @@ public class ContinuousVoiceCommands {
                 return;
             }
 
-            if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {\n                DebugLog.w(TAG, "Reconocedor limitó solicitudes; aplicando espera.");
+            if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
+                DebugLog.w(TAG, "Reconocedor limitó solicitudes; aplicando espera.");
                 long delay = Math.min(60000L, 10000L * (1L << Math.min(throttleCount++, 3)));
                 status("Android limitó temporalmente el reconocimiento; se aplicará una pausa.");
                 listenAgain(session, delay);
