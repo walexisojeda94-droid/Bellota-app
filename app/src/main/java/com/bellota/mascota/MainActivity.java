@@ -131,6 +131,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        DebugLog.initialize(getApplicationContext());
+        DebugLog.i("BellotaLifecycle", "MainActivity onCreate; app=" + BuildConfig.VERSION_NAME + "; Android API=" + android.os.Build.VERSION.SDK_INT + "; dispositivo=" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL);
         petLife = new PetLife(this);
         autonomy = new AutonomousBehavior(this);
         petMemory = new PetMemory(this);
@@ -1185,7 +1187,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void handleVoiceStatus(String status) {
         if (status == null || status.trim().isEmpty()) return;
-        DebugLog.i("BellotaVoice", status);
+        DebugLog.i("BellotaVoiceStatus", status);
         if (status.startsWith("Error de reconocimiento:")
                 || status.startsWith("No hay un servicio de reconocimiento")
                 || status.startsWith("No hay un reconocedor de voz local")
@@ -1231,6 +1233,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void handleVoiceCommand(String spoken, boolean interactionAlreadyRecorded) {
         if (spoken == null || spoken.trim().isEmpty()) return;
+        DebugLog.i("BellotaCommand", "Transcripción recibida; longitud=" + spoken.trim().length() + "; se procesa comando.");
         Utterance utterance = Utterance.of(spoken);
         String text = utterance.text;
         // El sueño obligatorio solo termina al recuperar la energía mínima.
