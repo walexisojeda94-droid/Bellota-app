@@ -739,10 +739,10 @@ public class MainActivity extends Activity implements SensorEventListener {
                 : capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "ETHERNET" : "OTRO").append('\n');
         out.append("Red validada por Android: ").append(capabilities != null && capabilities.hasCapability(
                 android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? "SÍ" : "NO").append('\n');
-        out.append("\n--- ÚLTIMOS EVENTOS DE LA APP (máx. 300) ---\n");
+        out.append("\n--- HISTORIAL COMPLETO DE EVENTOS (máx. 1500) ---\n");
         String logs = DebugLog.dump();
         out.append(logs.isEmpty() ? "No hay eventos registrados. Los próximos intentos quedarán registrados aquí.\n" : logs);
-        out.append("\nPrivacidad: no se incluyen claves, tokens, cuerpos de solicitudes ni conversaciones. Se registran endpoints, códigos HTTP y excepciones técnicas.\n");
+        out.append("\nPrivacidad: no se guardan audio ni transcripciones. Claves, tokens y valores sensibles se ocultan. El informe incluye estados, errores técnicos y datos del dispositivo.\n");
         return out.toString();
     }
 
