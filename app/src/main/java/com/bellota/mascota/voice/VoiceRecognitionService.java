@@ -75,6 +75,7 @@ public class VoiceRecognitionService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        com.bellota.mascota.core.DebugLog.initialize(getApplicationContext());
         startRequested = true;
         createNotificationChannel();
     }
@@ -121,7 +122,8 @@ public class VoiceRecognitionService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void sendStatus(String value) {\n        com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Estado: " + value);
+    private void sendStatus(String value) {
+        com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Estado: " + value);
         Intent event = new Intent(ACTION_STATUS);
         event.setPackage(getPackageName());
         event.putExtra(EXTRA_TEXT, value);
