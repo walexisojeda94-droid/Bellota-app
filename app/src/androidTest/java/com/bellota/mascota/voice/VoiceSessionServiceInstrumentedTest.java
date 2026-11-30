@@ -1,5 +1,7 @@
 package com.bellota.mascota.voice;
 
+import com.bellota.mascota.core.DebugLog;
+
 import android.content.Context;
 import android.content.Intent;
 import android.os.SystemClock;
@@ -83,7 +85,7 @@ public class VoiceSessionServiceInstrumentedTest {
                     VoiceSessionService.isActive(context));
 
             VoiceSessionService.restoreIfActive(context);
-            assertTrue("No se pudo recuperar la sesión persistida después del cierre.",
+            assertTrue("No se pudo recuperar la sesión persistida después del cierre. Diagnóstico: " + DebugLog.dump(),
                     waitFor(VoiceSessionService::isServiceRunning, 10000L));
         } finally {
             VoiceSessionService.stop(context);
