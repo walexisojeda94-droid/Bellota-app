@@ -146,10 +146,16 @@ public final class VoiceSessionService extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
-        DebugLog.initialize(getApplicationContext());
-        DebugLog.i("BellotaOnline", "Servicio de sesión online creado.");
-        instance = this;
+
+        // A startForegroundService() launch has a short deadline. Promote immediately
+        // in onCreate(), before logging, network callbacks, or other initialization.
+        // Keep the onStartCommand() call as an idempotent safeguard for every action.
         createNotificationChannel();
+        ensureForeground();
+
+        DebugLog.initialize(getApplicationContext());
+        DebugLog.i("BellotaOnline", "Servicio de sesión online creado y promovido a foreground.");
+        instance = this;
         PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
         if (powerManager != null) {
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Bellota:VoiceSession");
