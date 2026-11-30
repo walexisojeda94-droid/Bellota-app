@@ -641,26 +641,56 @@ public class MainActivity extends Activity implements SensorEventListener {
         scroll.setFillViewport(true);
         scroll.addView(report);
 
+        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        android.widget.LinearLayout actions = new android.widget.LinearLayout(this);
+        actions.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        actions.setPadding(dp(8), dp(6), dp(8), dp(6));
+
+        android.widget.Button copy = new android.widget.Button(this);
+        copy.setText("Copiar");
+        copy.setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "Diagnóstico de Bellota", buildDiagnosticsReport()));
+                Toast.makeText(this, "Informe copiado.", Toast.LENGTH_SHORT).show();
+            }
+        });
+        android.widget.Button share = new android.widget.Button(this);
+        share.setText("Compartir");
+        share.setOnClickListener(v -> {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, "Informe de diagnóstico de Bellota");
+            send.putExtra(Intent.EXTRA_TEXT, buildDiagnosticsReport());
+            startActivity(Intent.createChooser(send, "Compartir diagnóstico"));
+        });
+        android.widget.Button clear = new android.widget.Button(this);
+        clear.setText("Borrar historial");
+        clear.setOnClickListener(v -> new android.app.AlertDialog.Builder(this)
+                .setTitle("Borrar diagnóstico")
+                .setMessage("Se eliminarán los eventos guardados en este teléfono.")
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Borrar", (d, which) -> {
+                    DebugLog.clear();
+                    report.setText(buildDiagnosticsReport());
+                }).show());
+        actions.addView(copy, new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+        actions.addView(share, new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+        actions.addView(clear, new android.widget.LinearLayout.LayoutParams(0, -2, 1f));
+        content.addView(actions);
+        content.addView(scroll, new android.widget.LinearLayout.LayoutParams(-1, dp(440)));
+
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
-                .setTitle("Diagnóstico temporal de Bellota")
-                .setView(scroll)
+                .setTitle("Diagnóstico completo de Bellota")
+                .setView(content)
                 .setPositiveButton("Actualizar", null)
-                .setNeutralButton("Copiar", null)
                 .setNegativeButton("Cerrar", null)
                 .create();
-        dialog.setOnShowListener(ignored -> {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v ->
-                    report.setText(buildDiagnosticsReport()));
-            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
-                android.content.ClipboardManager clipboard =
-                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
-                            "Diagnóstico de Bellota", buildDiagnosticsReport()));
-                    Toast.makeText(this, "Diagnóstico copiado.", Toast.LENGTH_SHORT).show();
-                }
-            });
-        });
+        dialog.setOnShowListener(ignored -> dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> report.setText(buildDiagnosticsReport())));
         dialog.show();
     }
 
