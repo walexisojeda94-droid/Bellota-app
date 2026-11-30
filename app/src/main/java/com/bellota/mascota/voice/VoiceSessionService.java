@@ -214,7 +214,9 @@ public final class VoiceSessionService extends Service {
             return START_NOT_STICKY;
         }
         started = true;
-        VoiceRecognitionService.stop(this);
+        // Do not take the microphone away from local recognition while credentials
+        // are being requested or while providers are unavailable. The local service
+        // is stopped only after an online provider reports CONNECTED.
         if (manager == null) connectFreshManager();
         return START_STICKY;
     }
@@ -269,7 +271,8 @@ public final class VoiceSessionService extends Service {
         clearPersistedPendingCalls();
 
         connecting = true;
-        VoiceRecognitionService.stop(this);
+        // Keep local speech recognition active during connection attempts.
+        // The CONNECTED callback below is the only point that transfers mic ownership.
         SecureTokenStore secureTokenStore = new SecureTokenStore(getApplicationContext());
         OpenAIRealtimeWebRtcProvider provider = new OpenAIRealtimeWebRtcProvider(
                 getApplicationContext(), backendUrl, secureTokenStore);
