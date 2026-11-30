@@ -235,9 +235,14 @@ public final class VoiceSessionService extends Service {
     }
 
     private void restoreConfig() {
-        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_ACTIVE, false)) return;
+        DebugLog.i("BellotaOnline", "Comienza la recuperación de la configuración de sesión.");
+        if (!getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean(KEY_ACTIVE, false)) {
+            DebugLog.w("BellotaOnline", "No hay una sesión marcada como recuperable.");
+            return;
+        }
         VoiceSessionConfigStore.Config config = new VoiceSessionConfigStore(this).load();
         if (config == null) {
+            DebugLog.e("BellotaOnline", "No se pudo descifrar o recuperar la configuración persistida.");
             setActiveFlag(false);
             return;
         }
@@ -246,6 +251,7 @@ public final class VoiceSessionService extends Service {
         toolsJson = config.toolsJson;
         voice = config.voice;
         locale = config.locale;
+        DebugLog.i("BellotaOnline", "Configuración de sesión recuperada correctamente.");
     }
 
     private void connectFreshManager() {
