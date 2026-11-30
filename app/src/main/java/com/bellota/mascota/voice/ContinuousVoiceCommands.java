@@ -464,7 +464,13 @@ public class ContinuousVoiceCommands {
 
         @Override public void onRmsChanged(float value) { }
         @Override public void onBufferReceived(byte[] buffer) { }
-        @Override public void onPartialResults(Bundle bundle) { }
+        @Override public void onPartialResults(Bundle bundle) {
+            if (!isCurrent(session, source)) return;
+            ArrayList<String> partials = bundle == null ? null
+                    : bundle.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+            DebugLog.i(TAG, "Resultado parcial recibido; candidatos="
+                    + (partials == null ? 0 : partials.size()) + ". Contenido omitido por privacidad.");
+        }
         @Override public void onEvent(int eventType, Bundle bundle) { }
     }
 
