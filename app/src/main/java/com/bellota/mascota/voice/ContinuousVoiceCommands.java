@@ -377,15 +377,15 @@ public class ContinuousVoiceCommands {
         }
 
         @Override public void onReadyForSpeech(Bundle bundle) {
-            if (isCurrent(session, source)) status("Android está listo para escuchar en español.");
+            if (isCurrent(session, source)) { DebugLog.i(TAG, "Reconocedor readyForSpeech."); status("Android está listo para escuchar en español."); }
         }
 
         @Override public void onBeginningOfSpeech() {
-            if (isCurrent(session, source)) DebugLog.i(TAG, "onBeginningOfSpeech.");
+            if (isCurrent(session, source)) { DebugLog.i(TAG, "onBeginningOfSpeech: Android detectó actividad de voz."); status("Android detectó que comenzó el habla."); }
         }
 
         @Override public void onEndOfSpeech() {
-            if (isCurrent(session, source)) DebugLog.i(TAG, "onEndOfSpeech.");
+            if (isCurrent(session, source)) { DebugLog.i(TAG, "onEndOfSpeech: fin de audio hablado."); status("Fin del habla detectado; esperando transcripción."); }
         }
 
         @Override public void onResults(Bundle results) {
@@ -399,7 +399,7 @@ public class ContinuousVoiceCommands {
             if (matches != null && !matches.isEmpty()
                     && matches.get(0) != null && !matches.get(0).trim().isEmpty()) {
                 String recognized = matches.get(0).trim();
-                DebugLog.i(TAG, "Resultado de voz recibido; caracteres=" + recognized.length() + ".");
+                DebugLog.i(TAG, "Resultado de voz recibido; caracteres=" + recognized.length() + "."); status("Reconocimiento exitoso: transcripción recibida (" + recognized.length() + " caracteres).");
                 if (listener != null && isCurrent(session, source)) listener.onRecognized(recognized);
             }
             listenAgain(session, 500L);
@@ -426,7 +426,7 @@ public class ContinuousVoiceCommands {
                 return;
             }
 
-            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+            if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {\n                DebugLog.w(TAG, "Reconocimiento informó problema de red.");
                 long delay = Math.min(60000L, 5000L * (1L << Math.min(networkErrorCount++, 3)));
                 status(android.os.Build.VERSION.SDK_INT >= 31
                     ? "El reconocedor on-device informó un error de red. Se reintentará sin cambiar al idioma del teléfono."
@@ -435,7 +435,7 @@ public class ContinuousVoiceCommands {
                 return;
             }
 
-            if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {
+            if (error == SpeechRecognizer.ERROR_TOO_MANY_REQUESTS) {\n                DebugLog.w(TAG, "Reconocedor limitó solicitudes; aplicando espera.");
                 long delay = Math.min(60000L, 10000L * (1L << Math.min(throttleCount++, 3)));
                 status("Android limitó temporalmente el reconocimiento; se aplicará una pausa.");
                 listenAgain(session, delay);
