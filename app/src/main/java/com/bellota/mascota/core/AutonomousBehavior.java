@@ -29,7 +29,7 @@ public final class AutonomousBehavior {
     public static final int FORCED_SLEEP_ENERGY = 5;
     private static final int WAKE_ENERGY = 100;
     private static final int FORCED_WAKE_ENERGY = 20;
-    private static final long RECOVERY_MS = 1L * 60L * 1000L;      // +1 de energía cada minuto dormida
+    private static final long RECOVERY_MS = 12L * 1000L;              // +5 de energía por minuto dormida
     private static final long DECAY_MS = 15L * 60L * 1000L;        // -2 de energía cada 15 min despierta
     private static final long SULK_MAX_MS = 12L * 60L * 1000L;
     private static final long GRACE_MS = 30L * 60L * 1000L;
