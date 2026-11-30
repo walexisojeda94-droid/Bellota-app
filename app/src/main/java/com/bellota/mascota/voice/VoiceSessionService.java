@@ -147,6 +147,7 @@ public final class VoiceSessionService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         DebugLog.initialize(getApplicationContext());
+        DebugLog.i("BellotaOnline", "Servicio de sesión online creado.");
         instance = this;
         createNotificationChannel();
         PowerManager powerManager = (PowerManager) getSystemService(POWER_SERVICE);
@@ -523,6 +524,7 @@ public final class VoiceSessionService extends Service {
     }
 
     @Override public void onDestroy() {
+        DebugLog.i("BellotaOnline", "Servicio de sesión online detenido.");
         // Unexpected service teardown must not erase the encrypted restart configuration.
         // START_STICKY or the next Activity resume can recreate the owner.
         if (started) {
