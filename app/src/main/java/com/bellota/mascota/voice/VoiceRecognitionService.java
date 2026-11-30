@@ -121,7 +121,7 @@ public class VoiceRecognitionService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void sendStatus(String value) {
+    private void sendStatus(String value) {\n        com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Estado: " + value);
         Intent event = new Intent(ACTION_STATUS);
         event.setPackage(getPackageName());
         event.putExtra(EXTRA_TEXT, value);
