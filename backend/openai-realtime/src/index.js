@@ -15,10 +15,11 @@ function safeProviderError(data) {
   const clean = (value, limit = 240) => {
     if (typeof value !== "string" && typeof value !== "number") return undefined;
     return String(value)
-      .replace(/(?:AIza|AQ\\.|sk-)[A-Za-z0-9._-]{12,}/g, "[redacted]")
-      .replace(/auth_tokens\\/[A-Za-z0-9_-]+/gi, "[redacted]")
-      .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
-      .replace(/[\\r\\n\\t]+/g, " ")
+      .replace(/AIza[A-Za-z0-9_-]{20,}/g, "[redacted]")
+      .replace(/AQ[.][A-Za-z0-9._-]{12,}/g, "[redacted]")
+      .replace(/sk-[A-Za-z0-9_-]{12,}/g, "[redacted]")
+      .replace(/Bearer +[^ ]+/gi, "Bearer [redacted]")
+      .replace(/[\r\n\t]+/g, " ")
       .slice(0, limit);
   };
   return {
