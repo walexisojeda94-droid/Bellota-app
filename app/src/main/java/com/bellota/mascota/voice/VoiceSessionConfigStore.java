@@ -1,5 +1,7 @@
 package com.bellota.mascota.voice;
 
+import com.bellota.mascota.core.DebugLog;
+
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
@@ -84,6 +86,8 @@ final class VoiceSessionConfigStore {
             return new Config(json.getString("backend"), json.getString("instructions"),
                     json.getString("tools"), json.getString("voice"), json.getString("locale"));
         } catch (Exception invalid) {
+            DebugLog.e("BellotaSessionStore", "Falló la lectura de configuración cifrada: "
+                    + invalid.getClass().getSimpleName(), invalid);
             clear();
             deleteKey();
             return null;
