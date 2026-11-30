@@ -9,6 +9,42 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
 function fail(code, status, message) { return json({ error: code, message }, status); }
+
+function safeProviderError(data) {
+  const error = data && typeof data.error === "object" && data.error ? data.error : {};
+  const clean = (value, limit = 240) => {
+    if (typeof value !== "string" && typeof value !== "number") return undefined;
+    return String(value)
+      .replace(/(?:AIza|AQ\\.|sk-)[A-Za-z0-9._-]{12,}/g, "[redacted]")
+      .replace(/auth_tokens\\/[A-Za-z0-9_-]+/gi, "[redacted]")
+      .replace(/Bearer\\s+\\S+/gi, "Bearer [redacted]")
+      .replace(/[\\r\\n\\t]+/g, " ")
+      .slice(0, limit);
+  };
+  return {
+    code: clean(error.code, 80),
+    type: clean(error.type, 80),
+    status: clean(error.status, 80),
+    param: clean(error.param, 80),
+    message: clean(error.message, 240)
+  };
+}
+
+function logProviderFailure(provider, response, data) {
+  console.error("[bellota_provider_upstream_error]", JSON.stringify({
+    provider,
+    httpStatus: response.status,
+    ...safeProviderError(data)
+  }));
+}
+
+function logProviderNetworkFailure(provider, error) {
+  console.error("[bellota_provider_network_error]", JSON.stringify({
+    provider,
+    errorName: error && typeof error.name === "string" ? error.name.slice(0, 80) : "Error"
+  }));
+}
+
 async function readJson(request, maxBytes = 16384, optional = false) {
   const contentType = (request.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   if (!contentType && optional && !request.body) return { ok: true, value: {} };
@@ -147,23 +183,41 @@ async function createRealtimeSecret(request, env) {
     max_output_tokens: REALTIME_MAX_OUTPUT_TOKENS,
     truncation: "auto"
   };
-  const response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
-    method: "POST",
-    headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 600 }, session })
-  });
+  let response;
+  try {
+    response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
+      method: "POST",
+      headers: { authorization: "Bearer " + env.OPENAI_API_KEY, "content-type": "application/json" },
+      body: JSON.stringify({ expires_after: { anchor: "created_at", seconds: 600 }, session })
+    });
+  } catch (error) {
+    logProviderNetworkFailure("openai", error);
+    return fail("provider_network", 502, "No se pudo contactar con el servicio de credenciales de OpenAI.");
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    logProviderFailure("openai", response, data);
     const status = response.status;
     if (status === 401 || status === 403) return fail("provider_authentication", 502, "El backend no pudo autenticar con OpenAI.");
     if (status === 429) return fail("provider_rate_limit", 429, "OpenAI limitó temporalmente las solicitudes.");
     if (status === 402) return fail("provider_quota", 402, "La cuenta de OpenAI no tiene crédito o cuota disponible.");
     return fail("provider_error", 502, "OpenAI no pudo crear la credencial temporal.");
   }
+  if (typeof data.value !== "string" || !data.value) {
+    console.error("[bellota_provider_invalid_response]", JSON.stringify({
+      provider: "openai",
+      httpStatus: response.status,
+      missingField: "value"
+    }));
+    return fail("invalid_response", 502, "OpenAI devolvió una credencial temporal incompleta.");
+  }
   let iceServers = [];
   try {
     iceServers = await createTurnIceServers(env);
   } catch (error) {
+    console.error("[bellota_turn_error]", JSON.stringify({
+      errorName: error && typeof error.name === "string" ? error.name.slice(0, 80) : "Error"
+    }));
     return fail("turn_unavailable", 503, "No se pudieron preparar los servidores TURN. Reintentá en unos segundos.");
   }
   return json({
@@ -265,11 +319,13 @@ async function createGeminiLiveToken(request, env) {
       },
       body: JSON.stringify(tokenRequest)
     });
-  } catch {
+  } catch (error) {
+    logProviderNetworkFailure("gemini", error);
     return fail("provider_network", 502, "No se pudo contactar con el servicio de credenciales de Gemini.");
   }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
+    logProviderFailure("gemini", response, data);
     if (response.status === 401 || response.status === 403)
       return fail("provider_authentication", 502, "Gemini rechazó la autenticación del backend.");
     if (response.status === 429)
