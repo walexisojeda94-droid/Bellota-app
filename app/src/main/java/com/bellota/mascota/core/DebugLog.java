@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /** Registro local persistente de diagnóstico. No guardar audio, transcripciones ni secretos. */
 public final class DebugLog {
     private static final boolean TEMPORARY_DIAGNOSTICS_ENABLED = true;
-    private static final int MAX_LINES = 1500;
+    private static final int MAX_LINES = 700;
     private static final int MAX_LINE_LENGTH = 900;
     private static final String PREFS = "bellota_diagnostic_log";
     private static final String KEY_LINES = "events";
