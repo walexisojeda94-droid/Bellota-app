@@ -327,7 +327,7 @@ public final class VoiceSessionService extends Service {
         manager = next;
         VoiceProvider.SessionConfig config = new VoiceProvider.SessionConfig(
                 locale, voice, instructions, toolsJson, 48000);
-        next.connect(config);
+        DebugLog.i("BellotaOnline", "Iniciando manager de proveedores: OpenAI Realtime y Gemini Live; idioma=" + locale + ".");\n        next.connect(config);
     }
 
     private void scheduleRetry() {
