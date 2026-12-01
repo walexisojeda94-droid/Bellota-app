@@ -133,7 +133,7 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
       - name: Set up Gradle Wrapper
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
       - name: Resolve and lock Gradle dependency graph
         run: ./gradlew --no-daemon :app:dependencies --write-locks
       - name: Set up Go for OSV-Scanner
