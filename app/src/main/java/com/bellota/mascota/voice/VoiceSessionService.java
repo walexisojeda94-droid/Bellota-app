@@ -543,7 +543,9 @@ public final class VoiceSessionService extends Service {
         // Unexpected service teardown must not erase the encrypted restart configuration.
         // START_STICKY or the next Activity resume can recreate the owner.
         if (started) {
-            started = false;
+            // Keep the owner visible as running until Android has completed teardown.
+            // A recovery start issued while onDestroy() is still executing can otherwise
+            // be delivered to this dying instance, whose foreground flag is still true.
             connecting = false;
             handler.removeCallbacksAndMessages(null);
             if (manager != null) manager.disconnect();
@@ -552,11 +554,15 @@ public final class VoiceSessionService extends Service {
             clearPersistedPendingCalls();
         }
         releaseWakeLock();
-        if (instance == this) instance = null;
         if (connectivityManager != null && networkCallback != null) {
             try { connectivityManager.unregisterNetworkCallback(networkCallback); }
             catch (RuntimeException ignored) { }
         }
+        // Publish the owner as absent only after teardown is complete. A subsequent
+        // startForegroundService() will then create a fresh instance and call onCreate().
+        if (instance == this) instance = null;
+        started = false;
+        foreground = false;
         super.onDestroy();
     }
 
