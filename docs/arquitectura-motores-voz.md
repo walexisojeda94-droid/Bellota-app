@@ -8,6 +8,16 @@
 - La memoria, personalidad, estado emocional, autonomía, comandos y funciones propias de Bellota pertenecen a la aplicación, no a los proveedores.
 - No se incorporan otros motores en esta etapa. XiaoZhi fue retirado.
 
+## Conexión manual de motores (vigente)
+
+Bellota **no elige ni cambia de motor por su cuenta**. En el menú de vinculación hay tres opciones: **OpenAI Realtime**, **Gemini Live** y **Voz local**.
+
+- Cada opción online conecta únicamente ese proveedor. Si falla, la sesión se cierra, se devuelve la escucha a la voz local y el motivo (motor, categoría de fallo y detalle del proveedor) queda visible en el menú y en el registro de diagnóstico. No hay failover OpenAI → Gemini ni reintentos o reconexiones automáticas entre motores; reconectar es una acción manual.
+- `VoiceProviderManager` se usa con un único proveedor; su soporte de failover sigue disponible y probado, pero no se utiliza.
+- Los tokens efímeros de Gemini se usan contra el endpoint WebSocket `v1alpha` (`BidiGenerateContentConstrained`), como indica la documentación de Google. La emisión del token sigue siendo `v1beta/auth_tokens`.
+- Los errores del Worker incluyen el campo `upstream` (proveedor, HTTP, código, tipo, parámetro y mensaje, ya saneados) para ver en qué punto falla cada proveedor. **Requiere volver a desplegar el Worker.**
+- El informe de diagnóstico de Bellota no se modificó.
+
 ## Reglas de seguridad y continuidad
 
 1. Ninguna clave API permanente de OpenAI o Google se almacena en el APK, recursos, preferencias ni código fuente.
