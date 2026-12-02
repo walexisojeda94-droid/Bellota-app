@@ -82,11 +82,15 @@ public final class DebugLog {
         persist();
     }
 
+    public static String sanitizeForReport(String value) {
+        return sanitize(value);
+    }
+
     private static String sanitize(String value) {
         if (value == null) return "";
         String safe = value.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ');
         safe = safe.replaceAll("(?i)(AIza[0-9A-Za-z_-]{20,}|sk-[0-9A-Za-z_-]{10,}|Bearer\\s+[^\\s]+)", "[REDACTED]");
-        safe = safe.replaceAll("(?i)(access[_-]?key|api[_-]?key|token|password|secret)(\\s*[=:]\\s*)[^,;\\s]+", "$1$2[REDACTED]");
+        safe = safe.replaceAll("(?i)([\"']?(?:access[_-]?key|api[_-]?key|x-api-key|authorization|refresh[_-]?token|token|password|secret)[\"']?\\s*[=:]\\s*[\"']?)[^\"',;\\s}]+", "$1[REDACTED]");
         return safe;
     }
 
