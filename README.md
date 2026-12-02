@@ -17,6 +17,8 @@ Aplicación Android nativa de mascota virtual. Bellota mantiene su interfaz, com
 
 ## Arquitectura de voz
 
+> Modo vigente: conexión **manual** de motor (OpenAI, Gemini o voz local desde el menú de vinculación), sin failover ni reintentos automáticos. Ver `docs/arquitectura-motores-voz.md`. La lista siguiente describe el diseño original por orden de prioridad.
+
 1. OpenAI Realtime es el proveedor online principal.
 2. Gemini Live (gemini-3.8-live) es el segundo proveedor implementado mediante WebSocket y credenciales efímeras emitidas por Cloudflare.
 3. La voz local es el último respaldo cuando ambos proveedores online fallan.
