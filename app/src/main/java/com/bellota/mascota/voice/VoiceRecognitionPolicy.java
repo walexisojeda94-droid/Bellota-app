@@ -30,7 +30,7 @@ public final class VoiceRecognitionPolicy {
     }
 
     public static boolean shouldPreferOffline(int apiLevel) {
-        return apiLevel >= 24;
+        return apiLevel >= ON_DEVICE_API;
     }
 
 
@@ -81,6 +81,6 @@ public final class VoiceRecognitionPolicy {
         if (usesDedicatedOnDeviceRecognizer(apiLevel)) {
             return "Reconocimiento local estricto: Android 12 requiere un motor on-device y un modelo español instalado.";
         }
-        return "Reconocimiento local preferido: Android 7 a 11 consulta los idiomas anunciados y solicita funcionamiento sin conexión, aunque el proveedor puede requerir Internet.";
+        return "Android 7 a 11 usa el proveedor del sistema y permite conexión a Internet; la disponibilidad offline depende del proveedor.";
     }
 }
