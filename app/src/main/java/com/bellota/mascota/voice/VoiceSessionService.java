@@ -127,6 +127,11 @@ public final class VoiceSessionService extends Service {
         return owner != null && owner.started;
     }
 
+    public static boolean isForegroundRunning() {
+        VoiceSessionService owner = instance;
+        return owner != null && owner.foreground;
+    }
+
     public static boolean isToolCallCurrent(Context context, String callId) {
         VoiceSessionService owner = instance;
         return owner != null && owner.manager != null
@@ -510,9 +515,19 @@ public final class VoiceSessionService extends Service {
     }
 
     private void emit(String event, String state, String detail, String provider) {
-        if ("state".equals(event)) DebugLog.i("BellotaVoice", "provider="
-                + (provider == null ? "n/a" : provider) + "; state="
-                + (state == null ? "n/a" : state) + (detail == null ? "" : "; detail=" + detail));
+        if ("state".equals(event)) {
+            String diagnostic = "provider=" + (provider == null ? "n/a" : provider)
+                    + "; state=" + (state == null ? "n/a" : state)
+                    + (detail == null ? "" : "; detail=" + detail);
+            if (VoiceProvider.State.RECONNECTING.name().equals(state)) {
+                DebugLog.w("BellotaVoice", diagnostic);
+            } else if (VoiceProvider.State.CLOSED.name().equals(state)
+                    && detail != null && !detail.equals("Sesión de voz cerrada.")) {
+                DebugLog.e("BellotaVoice", diagnostic);
+            } else {
+                DebugLog.i("BellotaVoice", diagnostic);
+            }
+        }
         Intent intent = baseEvent(event);
         if (state != null) intent.putExtra(EXTRA_STATE, state);
         if (detail != null) intent.putExtra(EXTRA_DETAIL, detail);
