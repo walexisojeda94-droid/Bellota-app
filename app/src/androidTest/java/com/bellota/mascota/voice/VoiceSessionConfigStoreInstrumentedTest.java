@@ -32,7 +32,8 @@ public class VoiceSessionConfigStoreInstrumentedTest {
                 "Instrucciones privadas: " + marker,
                 "[{\"name\":\"test_tool\"}]",
                 "marin",
-                "es-AR");
+                "es-AR",
+                "gemini");
 
         store.save(expected);
 
@@ -49,6 +50,7 @@ public class VoiceSessionConfigStoreInstrumentedTest {
         assertEquals(expected.toolsJson, restored.toolsJson);
         assertEquals(expected.voice, restored.voice);
         assertEquals(expected.locale, restored.locale);
+        assertEquals("gemini", restored.provider);
 
         store.clear();
         assertNull(store.load());
