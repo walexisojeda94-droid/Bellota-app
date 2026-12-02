@@ -787,8 +787,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         out.append("Voz local TTS: ").append(localVoice == null ? "NO INICIALIZADA"
                 : localVoice.isReady() ? "LISTA" : "NO LISTA").append('\n');
         out.append("Reconocimiento local: ").append(localRecognitionPaused ? "PAUSADO" : "NO PAUSADO").append('\n');
+        out.append("Foreground reconocimiento local: ")
+                .append(VoiceRecognitionService.isForegroundRunning() ? "EN EJECUCIÓN" : "DETENIDO").append('\n');
         out.append("Servicio voz online activo: ").append(VoiceSessionService.isActive(this) ? "SÍ" : "NO").append('\n');
-        out.append("Servicio foreground en ejecución: ").append(VoiceSessionService.isServiceRunning() ? "SÍ" : "NO").append('\n');
+        out.append("Foreground servicio online: ")
+                .append(VoiceSessionService.isForegroundRunning() ? "EN EJECUCIÓN" : "DETENIDO").append('\n');
+        out.append("Servicio online inicializado: ")
+                .append(VoiceSessionService.isServiceRunning() ? "SÍ" : "NO").append('\n');
         out.append("Proceso: ").append(android.os.Process.myPid()).append('\n');
         out.append("App en modo debug: ").append(BuildConfig.DEBUG ? "SÍ" : "NO").append('\n');
         android.app.ActivityManager activityManager = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
@@ -804,6 +809,22 @@ public class MainActivity extends Activity implements SensorEventListener {
                 : capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) ? "ETHERNET" : "OTRO").append('\n');
         out.append("Red validada por Android: ").append(capabilities != null && capabilities.hasCapability(
                 android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) ? "SÍ" : "NO").append('\n');
+        out.append("\n--- DIAGNÓSTICO DE MOTORES DE VOZ ---\n");
+        out.append("[RECONOCIMIENTO LOCAL ANDROID]\n");
+        out.append(com.bellota.mascota.voice.VoiceEngineDiagnostics.localEngineReport(this));
+        out.append("Estado del motor local en esta sesión: ")
+                .append(VoiceRecognitionService.isForegroundRunning() ? "SERVICIO ACTIVO" : "SERVICIO INACTIVO").append('\n');
+        out.append("\n[RECONOCIMIENTO ONLINE]\n");
+        out.append("Motor seleccionado: ").append(selectedOnlineEngine == null
+                ? "NINGUNO" : engineLabel(selectedOnlineEngine)).append('\n');
+        out.append("Último proveedor informado: ")
+                .append(lastOnlineVoiceProvider == null ? "ninguno" : lastOnlineVoiceProvider).append('\n');
+        out.append("Último estado: ").append(lastOnlineVoiceState == null ? "desconocido" : lastOnlineVoiceState).append('\n');
+        out.append("Servicio online foreground: ")
+                .append(VoiceSessionService.isForegroundRunning() ? "SÍ" : "NO").append('\n');
+        if (lastOnlineVoiceDetail != null && !lastOnlineVoiceDetail.trim().isEmpty()) {
+            out.append("Detalle último estado: ").append(lastOnlineVoiceDetail).append('\n');
+        }
         out.append("\n--- HISTORIAL COMPLETO DE EVENTOS (máx. 700) ---\n");
         String logs = DebugLog.dump();
         out.append(logs.isEmpty() ? "No hay eventos registrados. Los próximos intentos quedarán registrados aquí.\n" : logs);
