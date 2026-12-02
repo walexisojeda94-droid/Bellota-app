@@ -27,8 +27,10 @@ final class VoiceSessionConfigStore {
     private final SharedPreferences preferences;
 
     static final class Config {
-        final String backendUrl, instructions, toolsJson, voice, locale;
-        Config(String backendUrl, String instructions, String toolsJson, String voice, String locale) {
+        final String backendUrl, instructions, toolsJson, voice, locale, provider;
+        Config(String backendUrl, String instructions, String toolsJson, String voice, String locale,
+               String provider) {
+            this.provider = provider == null || provider.isEmpty() ? "openai" : provider;
             this.backendUrl = backendUrl;
             this.instructions = instructions;
             this.toolsJson = toolsJson;
@@ -48,6 +50,7 @@ final class VoiceSessionConfigStore {
         json.put("tools", config.toolsJson);
         json.put("voice", config.voice);
         json.put("locale", config.locale);
+        json.put("provider", config.provider);
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         byte[] encrypted;
         byte[] iv;
@@ -84,7 +87,8 @@ final class VoiceSessionConfigStore {
             cipher.init(Cipher.DECRYPT_MODE, getExistingKey(), new GCMParameterSpec(128, iv));
             JSONObject json = new JSONObject(new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8));
             return new Config(json.getString("backend"), json.getString("instructions"),
-                    json.getString("tools"), json.getString("voice"), json.getString("locale"));
+                    json.getString("tools"), json.getString("voice"), json.getString("locale"),
+                    json.optString("provider", "openai"));
         } catch (Exception invalid) {
             DebugLog.e("BellotaSessionStore", "Falló la lectura de configuración cifrada: "
                     + invalid.getClass().getSimpleName(), invalid);
