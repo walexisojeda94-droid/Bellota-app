@@ -489,10 +489,14 @@ public class MainActivity extends Activity implements SensorEventListener {
             lastOnlineVoiceDetail = null;
             lastOnlineVoiceState = VoiceProvider.State.REQUESTING_CREDENTIAL.name();
             onlineVoiceConnecting = true;
+            DebugLog.i("BellotaOnlineVoice", "Solicitud manual de conexión: motor="
+                    + engineLabel(engine) + "; locale=es-AR; backend HTTPS configurado.");
             VoiceRecognitionService.stop(this);
             VoiceSessionService.start(getApplicationContext(), backendUrl, instructions,
                     tools.toString(), "marin", "es-AR", engine);
         } catch (Exception error) {
+            DebugLog.e("BellotaOnlineVoice", "No se pudo solicitar el inicio de "
+                    + engineLabel(engine) + ".", error);
             onlineVoiceConnecting = false;
             selectedOnlineEngine = null;
             VoiceRecognitionService.resume(this);
