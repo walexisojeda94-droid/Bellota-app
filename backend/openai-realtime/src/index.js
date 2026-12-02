@@ -8,7 +8,11 @@ const GEMINI_TOKEN_TTL_SECONDS = 1800;
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
-function fail(code, status, message) { return json({ error: code, message }, status); }
+function fail(code, status, message, upstream) {
+  const body = { error: code, message };
+  if (upstream) body.upstream = upstream;
+  return json(body, status);
+}
 
 function safeProviderError(data) {
   const error = data && typeof data.error === "object" && data.error ? data.error : {};
@@ -29,6 +33,11 @@ function safeProviderError(data) {
     param: clean(error.param, 80),
     message: clean(error.message, 240)
   };
+}
+
+function upstreamDetail(provider, response, data) {
+  // Detalle ya saneado (sin claves) para que la app muestre en qué punto falló cada motor.
+  return { provider, http_status: response.status, ...safeProviderError(data) };
 }
 
 function logProviderFailure(provider, response, data) {
@@ -199,10 +208,11 @@ async function createRealtimeSecret(request, env) {
   if (!response.ok) {
     logProviderFailure("openai", response, data);
     const status = response.status;
-    if (status === 401 || status === 403) return fail("provider_authentication", 502, "El backend no pudo autenticar con OpenAI.");
-    if (status === 429) return fail("provider_rate_limit", 429, "OpenAI limitó temporalmente las solicitudes.");
-    if (status === 402) return fail("provider_quota", 402, "La cuenta de OpenAI no tiene crédito o cuota disponible.");
-    return fail("provider_error", 502, "OpenAI no pudo crear la credencial temporal.");
+    const detail = upstreamDetail("openai", response, data);
+    if (status === 401 || status === 403) return fail("provider_authentication", 502, "El backend no pudo autenticar con OpenAI.", detail);
+    if (status === 429) return fail("provider_rate_limit", 429, "OpenAI limitó temporalmente las solicitudes.", detail);
+    if (status === 402) return fail("provider_quota", 402, "La cuenta de OpenAI no tiene crédito o cuota disponible.", detail);
+    return fail("provider_error", 502, "OpenAI no pudo crear la credencial temporal.", detail);
   }
   if (typeof data.value !== "string" || !data.value) {
     console.error("[bellota_provider_invalid_response]", JSON.stringify({
@@ -327,13 +337,14 @@ async function createGeminiLiveToken(request, env) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     logProviderFailure("gemini", response, data);
+    const detail = upstreamDetail("gemini", response, data);
     if (response.status === 401 || response.status === 403)
-      return fail("provider_authentication", 502, "Gemini rechazó la autenticación del backend.");
+      return fail("provider_authentication", 502, "Gemini rechazó la autenticación del backend.", detail);
     if (response.status === 429)
-      return fail("provider_rate_limit", 429, "Gemini limitó temporalmente las solicitudes.");
+      return fail("provider_rate_limit", 429, "Gemini limitó temporalmente las solicitudes.", detail);
     if (response.status === 402)
-      return fail("provider_quota", 402, "La cuenta de Gemini no tiene cuota disponible.");
-    return fail("provider_error", 502, "Gemini no pudo emitir la credencial temporal.");
+      return fail("provider_quota", 402, "La cuenta de Gemini no tiene cuota disponible.", detail);
+    return fail("provider_error", 502, "Gemini no pudo emitir la credencial temporal.", detail);
   }
   const token = typeof data.name === "string" ? data.name : "";
   if (!/^auth_?Tokens?\/[A-Za-z0-9_-]+$/i.test(token))
@@ -343,7 +354,7 @@ async function createGeminiLiveToken(request, env) {
     model: GEMINI_LIVE_MODEL,
     expires_at: Math.floor(now / 1000) + GEMINI_TOKEN_TTL_SECONDS,
     new_session_expires_at: Math.floor(now / 1000) + 60,
-    websocket_url: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained"
+    websocket_url: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained"
   });
 }
 
