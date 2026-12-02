@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.Base64;
 
+import com.bellota.mascota.core.DebugLog;
 import com.bellota.mascota.voice.auth.BellotaBackendClient;
 import com.bellota.mascota.voice.auth.SecureTokenStore;
 
@@ -22,6 +23,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
+import okio.ByteString;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -44,6 +46,8 @@ public final class GeminiLiveProvider implements VoiceProvider {
     private static final int OUTPUT_RATE = 24000;
     private static final int FRAME_SAMPLES = 1600; // 100 ms
     private static final int MAX_RECOVERIES = 2;
+    private static final String TAG = "BellotaGemini";
+    private static final long SETUP_TIMEOUT_MS = 20000L;
 
     private final Context appContext;
     private final String backendUrl;
@@ -80,6 +84,8 @@ public final class GeminiLiveProvider implements VoiceProvider {
     private final StringBuilder recentContext = new StringBuilder();
     private final Map<String, String> toolNamesByCallId = new ConcurrentHashMap<>();
     private volatile Runnable renewalTask;
+    private volatile Runnable setupTimeoutTask;
+    private volatile boolean setupConfirmed;
 
     public GeminiLiveProvider(Context context, String backendUrl, SecureTokenStore tokenStore) {
         if (context == null) throw new IllegalArgumentException("Context obligatorio.");
@@ -142,6 +148,7 @@ public final class GeminiLiveProvider implements VoiceProvider {
                             .url(websocketUrl + "?access_token=" +
                                     java.net.URLEncoder.encode(tokenValue, "UTF-8").replace("+", "%20"))
                             .build();
+                    setupConfirmed = false;
                     notifyState(State.CONNECTING, "Abriendo WebSocket de Gemini Live.");
                     WebSocket next = http.newWebSocket(request, new LiveSocketListener());
                     synchronized (socketLock) { socket = next; }
@@ -194,8 +201,16 @@ public final class GeminiLiveProvider implements VoiceProvider {
     private final class LiveSocketListener extends WebSocketListener {
         @Override public void onOpen(WebSocket webSocket, Response response) {
             if (closed.get() || !isCurrentSocket(webSocket)) { webSocket.close(1000, "closed"); return; }
-            try { webSocket.send(new JSONObject().put("setup", buildSetup()).toString()); }
-            catch (Exception error) { fail(Failure.CONFIGURATION, false, "No se pudo preparar Gemini Live: " + safeMessage(error)); }
+            DebugLog.i(TAG, "WebSocket abierto (HTTP " + (response == null ? "?" : response.code()) + "). Enviando setup.");
+            try {
+                webSocket.send(new JSONObject().put("setup", buildSetup()).toString());
+                armSetupTimeout(webSocket);
+            } catch (Exception error) { fail(Failure.CONFIGURATION, false, "No se pudo preparar Gemini Live: " + safeMessage(error)); }
+        }
+
+        // Gemini Live suele entregar el JSON en frames binarios; sin este callback setupComplete nunca llegaba.
+        @Override public void onMessage(WebSocket webSocket, ByteString bytes) {
+            onMessage(webSocket, bytes.utf8());
         }
 
         @Override public void onMessage(WebSocket webSocket, String text) {
@@ -203,6 +218,9 @@ public final class GeminiLiveProvider implements VoiceProvider {
             try {
                 JSONObject event = new JSONObject(text);
                 if (event.has("setupComplete")) {
+                    cancelSetupTimeout();
+                    setupConfirmed = true;
+                    DebugLog.i(TAG, "setupComplete recibido.");
                     connected.set(true);
                     recoveryCount = 0;
                     notifyState(State.CONNECTED, "Gemini Live está listo.");
@@ -225,7 +243,7 @@ public final class GeminiLiveProvider implements VoiceProvider {
                 if (event.has("goAway")) recover("Gemini anunció el cierre próximo de la conexión.");
                 if (event.has("error")) {
                     JSONObject error = event.optJSONObject("error");
-                    String message = error == null ? "Gemini Live informó un error." : error.optString("message", "Gemini Live informó un error.");
+                    String message = error == null ? "Gemini Live informó un error." : error.toString();
                     fail(Failure.PROVIDER, true, message);
                 }
             } catch (Exception error) {
@@ -235,16 +253,62 @@ public final class GeminiLiveProvider implements VoiceProvider {
 
         @Override public void onFailure(WebSocket webSocket, Throwable error, Response response) {
             if (closed.get() || !isCurrentSocket(webSocket)) return;
-            if (recoveryCount < MAX_RECOVERIES) recover("Se interrumpió el WebSocket de Gemini Live.");
-            else fail(Failure.NETWORK, true, safeMessage(error));
+            cancelSetupTimeout();
+            int code = response == null ? 0 : response.code();
+            String body = "";
+            try { if (response != null && response.body() != null) body = response.body().string(); }
+            catch (Exception ignored) { }
+            if (body.length() > 300) body = body.substring(0, 300);
+            String detail = (code > 0 ? "handshake HTTP " + code + " " : "")
+                    + error.getClass().getSimpleName() + ": " + safeMessage(error)
+                    + (body.isEmpty() ? "" : " | " + body);
+            DebugLog.e(TAG, "Falló el WebSocket: " + detail);
+            // Un rechazo del handshake (4xx) no se arregla reintentando: se informa tal cual.
+            if (code >= 400 && code < 500) {
+                fail(code == 401 || code == 403 ? Failure.AUTHENTICATION : Failure.CONFIGURATION, false,
+                        "Gemini rechazó la conexión WebSocket (" + detail + ")");
+                return;
+            }
+            if (recoveryCount < MAX_RECOVERIES) recover("Se interrumpió el WebSocket de Gemini Live (" + detail + ").");
+            else fail(Failure.NETWORK, true, detail);
         }
 
         @Override public void onClosed(WebSocket webSocket, int code, String reason) {
             if (closed.get() || !isCurrentSocket(webSocket)) return;
+            cancelSetupTimeout();
+            DebugLog.e(TAG, "Gemini cerró el WebSocket: código=" + code + "; motivo=" + reason);
+            // Cierre del servidor antes del setup (token, modelo o configuración rechazados): no se reintenta.
+            if (!setupConfirmed && code != 1000 && code != 1001) {
+                fail(code == 1008 ? Failure.AUTHENTICATION : Failure.CONFIGURATION, false,
+                        "Gemini cerró la conexión antes de completar el setup (" + code + "): " + reason);
+                return;
+            }
             if (recoveryCount < MAX_RECOVERIES)
-                recover("Gemini cerró la conexión (" + code + ").");
-            else fail(Failure.NETWORK, true, "Gemini cerró la conexión: " + reason);
+                recover("Gemini cerró la conexión (" + code + (reason == null || reason.isEmpty() ? "" : ": " + reason) + ").");
+            else fail(Failure.NETWORK, true, "Gemini cerró la conexión (" + code + "): " + reason);
         }
+
+        @Override public void onClosing(WebSocket webSocket, int code, String reason) {
+            // Gemini informa el motivo real (p. ej. modelo, token o configuración inválidos) en este cierre.
+            DebugLog.w(TAG, "Gemini inició el cierre: código=" + code + "; motivo=" + reason);
+            try { webSocket.close(1000, null); } catch (RuntimeException ignored) { }
+        }
+    }
+
+    private void armSetupTimeout(WebSocket forSocket) {
+        cancelSetupTimeout();
+        Runnable task = () -> {
+            if (closed.get() || connected.get() || !isCurrentSocket(forSocket)) return;
+            fail(Failure.PROVIDER, true, "Gemini no confirmó el setup en " + (SETUP_TIMEOUT_MS / 1000) + " s.");
+        };
+        setupTimeoutTask = task;
+        main.postDelayed(task, SETUP_TIMEOUT_MS);
+    }
+
+    private void cancelSetupTimeout() {
+        Runnable task = setupTimeoutTask;
+        if (task != null) main.removeCallbacks(task);
+        setupTimeoutTask = null;
     }
 
     private boolean isCurrentSocket(WebSocket candidate) { synchronized (socketLock) { return socket == candidate; } }
@@ -564,9 +628,11 @@ public final class GeminiLiveProvider implements VoiceProvider {
 
     private void fail(Failure failure, boolean recoverable, String detail) {
         if (closed.get()) return;
+        DebugLog.e(TAG, "Fallo " + failure + (recoverable ? " (recuperable)" : " (permanente)") + ": " + detail);
         connected.set(false);
         stopAudio();
         cancelRenewal();
+        cancelSetupTimeout();
         notifyError(failure, recoverable, detail);
     }
 
@@ -611,6 +677,7 @@ public final class GeminiLiveProvider implements VoiceProvider {
         if (!closed.compareAndSet(false, true)) return;
         connected.set(false);
         cancelRenewal();
+        cancelSetupTimeout();
         stopAudio();
         WebSocket old;
         synchronized (socketLock) { old = socket; socket = null; }
