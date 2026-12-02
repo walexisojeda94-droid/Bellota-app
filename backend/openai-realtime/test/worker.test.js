@@ -105,7 +105,7 @@ test("Gemini token endpoint reports a missing server secret without exposing det
 });
 
 
-test("Gemini ephemeral credentials use the v1beta constrained Live API", async () => {
+test("Gemini ephemeral credentials use the v1alpha constrained Live WebSocket", async () => {
   const token = "test-bellota-key";
   const calls = [];
   const originalFetch = globalThis.fetch;
@@ -140,7 +140,7 @@ test("Gemini ephemeral credentials use the v1beta constrained Live API", async (
     assert.equal(calls[0].body.liveConnectConstraints.model, "models/gemini-3.8-live");
     assert.deepEqual(calls[0].body.liveConnectConstraints.config.sessionResumption, {});
     assert.equal(body.websocket_url,
-      "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained");
+      "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained");
   } finally {
     globalThis.fetch = originalFetch;
   }
