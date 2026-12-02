@@ -248,8 +248,20 @@ public final class BellotaBackendClient {
             DebugLog.i("BellotaHTTP", method + " " + path + " -> HTTP " + status
                     + (errorCode.isEmpty() ? "" : " (" + errorCode + ")"));
             if (status < 200 || status >= 300) {
-                throw new BackendException(response.optString("error", "backend_error"), status,
-                        response.optString("message", "El backend rechazó la solicitud."));
+                String message = response.optString("message", "El backend rechazó la solicitud.");
+                JSONObject upstream = response.optJSONObject("upstream");
+                if (upstream != null) {
+                    StringBuilder detail = new StringBuilder();
+                    detail.append("HTTP ").append(upstream.optInt("http_status", 0));
+                    appendDetail(detail, upstream.optString("code", ""));
+                    appendDetail(detail, upstream.optString("type", ""));
+                    appendDetail(detail, upstream.optString("param", ""));
+                    appendDetail(detail, upstream.optString("message", ""));
+                    message = message + " [" + upstream.optString("provider", "proveedor")
+                            + ": " + detail + "]";
+                    DebugLog.e("BellotaHTTP", method + " " + path + " detalle del proveedor: " + detail);
+                }
+                throw new BackendException(response.optString("error", "backend_error"), status, message);
             }
             return response;
         } catch (IOException error) {
@@ -259,6 +271,10 @@ public final class BellotaBackendClient {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static void appendDetail(StringBuilder out, String value) {
+        if (value != null && !value.isEmpty() && !"null".equals(value)) out.append(" ").append(value);
     }
 
     private static String readLimited(InputStream input) throws IOException {
