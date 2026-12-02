@@ -44,6 +44,10 @@ public final class VoiceSessionService extends Service {
     public static final String EXTRA_TOOLS = "tools";
     public static final String EXTRA_VOICE = "voice";
     public static final String EXTRA_LOCALE = "locale";
+    /** Motor elegido manualmente por el usuario: "openai" o "gemini". */
+    public static final String EXTRA_PROVIDER_CHOICE = "provider_choice";
+    public static final String PROVIDER_OPENAI = "openai";
+    public static final String PROVIDER_GEMINI = "gemini";
     public static final String EXTRA_EVENT = "event";
     public static final String EXTRA_STATE = "state";
     public static final String EXTRA_DETAIL = "detail";
@@ -62,7 +66,6 @@ public final class VoiceSessionService extends Service {
     private static final String PREFS = "bellota_voice_session";
     private static final String KEY_ACTIVE = "active";
     private static final String KEY_PENDING_CALLS = "pending_tool_calls";
-    private static final long[] RETRY_DELAYS_MS = {1500L, 3000L, 6000L, 12000L, 20000L, 30000L, 60000L};
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<String> pendingToolCalls = new HashSet<>();
@@ -75,23 +78,19 @@ public final class VoiceSessionService extends Service {
     private String toolsJson;
     private String voice;
     private String locale;
-    private int retryIndex;
+    private String providerChoice = PROVIDER_OPENAI;
     private volatile boolean started;
     private boolean connecting;
     private boolean foreground;
 
-    private final Runnable retryRunnable = () -> {
-        if (!started) return;
-        if (hasInternet()) {
-            acquireWakeLock();
-            connectFreshManager();
-        } else {
-            releaseWakeLock();
-        }
-    };
-
     public static void start(Context context, String backendUrl, String instructions,
                              String toolsJson, String voice, String locale) {
+        start(context, backendUrl, instructions, toolsJson, voice, locale, PROVIDER_OPENAI);
+    }
+
+    /** Conexión manual: se conecta únicamente el motor indicado, sin failover ni reintentos automáticos. */
+    public static void start(Context context, String backendUrl, String instructions,
+                             String toolsJson, String voice, String locale, String providerChoice) {
         Intent intent = new Intent(context, VoiceSessionService.class);
         intent.setAction(ACTION_START);
         intent.putExtra(EXTRA_BACKEND_URL, backendUrl);
@@ -99,6 +98,7 @@ public final class VoiceSessionService extends Service {
         intent.putExtra(EXTRA_TOOLS, toolsJson);
         intent.putExtra(EXTRA_VOICE, voice);
         intent.putExtra(EXTRA_LOCALE, locale);
+        intent.putExtra(EXTRA_PROVIDER_CHOICE, PROVIDER_GEMINI.equals(providerChoice) ? PROVIDER_GEMINI : PROVIDER_OPENAI);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
         else context.startService(intent);
     }
@@ -194,6 +194,8 @@ public final class VoiceSessionService extends Service {
             toolsJson = intent.getStringExtra(EXTRA_TOOLS);
             voice = intent.getStringExtra(EXTRA_VOICE);
             locale = intent.getStringExtra(EXTRA_LOCALE);
+            providerChoice = PROVIDER_GEMINI.equals(intent.getStringExtra(EXTRA_PROVIDER_CHOICE))
+                    ? PROVIDER_GEMINI : PROVIDER_OPENAI;
             try { persistConfig(); }
             catch (Exception storageError) {
                 emit("state", VoiceProvider.State.CLOSED.name(),
@@ -217,7 +219,9 @@ public final class VoiceSessionService extends Service {
         // Do not take the microphone away from local recognition while credentials
         // are being requested or while providers are unavailable. The local service
         // is stopped only after an online provider reports CONNECTED.
-        if (manager == null) connectFreshManager();
+        // Una elección explícita del usuario siempre reemplaza la sesión anterior.
+        boolean explicitStart = intent != null && ACTION_START.equals(action);
+        if (explicitStart || manager == null) connectFreshManager();
         return START_STICKY;
     }
 
@@ -228,7 +232,7 @@ public final class VoiceSessionService extends Service {
 
     private void persistConfig() throws Exception {
         new VoiceSessionConfigStore(this).save(new VoiceSessionConfigStore.Config(
-                backendUrl, instructions, toolsJson, voice, locale));
+                backendUrl, instructions, toolsJson, voice, locale, providerChoice));
         if (!setActiveFlag(true)) throw new IllegalStateException("No se pudo persistir el estado de sesión activa.");
     }
 
@@ -253,17 +257,46 @@ public final class VoiceSessionService extends Service {
         toolsJson = config.toolsJson;
         voice = config.voice;
         locale = config.locale;
-        DebugLog.i("BellotaOnline", "Configuración de sesión recuperada correctamente.");
+        providerChoice = PROVIDER_GEMINI.equals(config.provider) ? PROVIDER_GEMINI : PROVIDER_OPENAI;
+        DebugLog.i("BellotaOnline", "Configuración de sesión recuperada correctamente; motor=" + providerChoice + ".");
+    }
+
+    private static String providerLabel(String choice) {
+        return PROVIDER_GEMINI.equals(choice) ? "Gemini Live" : "OpenAI Realtime";
+    }
+
+    private static String describeFailure(VoiceProvider.Failure failure) {
+        if (failure == null) return "error desconocido";
+        switch (failure) {
+            case AUTHENTICATION: return "autenticación";
+            case NETWORK: return "red";
+            case QUOTA: return "cuota";
+            case RATE_LIMIT: return "límite de solicitudes";
+            case PROVIDER: return "error del proveedor";
+            case AUDIO: return "audio";
+            case CONFIGURATION: return "configuración";
+            case SESSION_EXPIRED: return "sesión vencida";
+            default: return "error desconocido";
+        }
+    }
+
+    /** Cierra la sesión por completo, informa el motivo y devuelve la escucha a la voz local. */
+    private void closeWithMessage(String message, String providerId) {
+        stopSession(true);
+        emit("state", VoiceProvider.State.CLOSED.name(), message, providerId);
+        stopSelf();
     }
 
     private void connectFreshManager() {
         if (!started) return;
+        final String choice = providerChoice;
+        final String motor = providerLabel(choice);
         if (!hasInternet()) {
-            releaseWakeLock();
+            DebugLog.e("BellotaOnline", "Sin conexión a internet al iniciar " + motor + ".");
+            closeWithMessage(motor + ": no hay conexión a internet. Se mantiene la voz local.", null);
             return;
         }
         acquireWakeLock();
-        handler.removeCallbacks(retryRunnable);
         VoiceProviderManager old = manager;
         manager = null;
         if (old != null) old.disconnect();
@@ -274,12 +307,19 @@ public final class VoiceSessionService extends Service {
         // Keep local speech recognition active during connection attempts.
         // The CONNECTED callback below is the only point that transfers mic ownership.
         SecureTokenStore secureTokenStore = new SecureTokenStore(getApplicationContext());
-        OpenAIRealtimeWebRtcProvider provider = new OpenAIRealtimeWebRtcProvider(
-                getApplicationContext(), backendUrl, secureTokenStore);
-        GeminiLiveProvider geminiProvider = new GeminiLiveProvider(
-                getApplicationContext(), backendUrl, secureTokenStore);
+        final VoiceProvider chosen;
+        try {
+            chosen = PROVIDER_GEMINI.equals(choice)
+                    ? new GeminiLiveProvider(getApplicationContext(), backendUrl, secureTokenStore)
+                    : new OpenAIRealtimeWebRtcProvider(getApplicationContext(), backendUrl, secureTokenStore);
+        } catch (RuntimeException creationError) {
+            DebugLog.e("BellotaOnline", "No se pudo crear el proveedor " + motor + ": " + creationError, creationError);
+            closeWithMessage(motor + ": no se pudo inicializar (" + creationError.getMessage() + ").", null);
+            return;
+        }
         final VoiceProviderManager[] holder = new VoiceProviderManager[1];
-        VoiceProviderManager next = new VoiceProviderManager(provider, geminiProvider,
+        // Un único proveedor: Bellota no cambia de motor ni reintenta por su cuenta.
+        VoiceProviderManager next = new VoiceProviderManager(chosen, null,
                 new VoiceProviderManager.Listener() {
                     @Override public void onStateChanged(VoiceProvider.State state, String providerId, String detail) {
                         if (manager != holder[0]) return;
@@ -289,8 +329,7 @@ public final class VoiceSessionService extends Service {
                             clearPersistedPendingCalls();
                         }
                         updateNotification(detail == null ? state.name() : detail);
-                        if (state == VoiceProvider.State.CONNECTED) { retryIndex = 0; connecting = false; VoiceRecognitionService.stop(VoiceSessionService.this); acquireWakeLock(); }
-                        else if (state == VoiceProvider.State.FALLBACK_LOCAL) connecting = false;
+                        if (state == VoiceProvider.State.CONNECTED) { connecting = false; VoiceRecognitionService.stop(VoiceSessionService.this); acquireWakeLock(); }
                     }
                     @Override public void onUserTranscript(String text, boolean isFinal) {
                         emitText("user_transcript", text, isFinal);
@@ -321,39 +360,24 @@ public final class VoiceSessionService extends Service {
                                         "La interfaz de Bellota no está disponible para ejecutar esta acción en este momento.", true);
                         }, 25000L);
                     }
+                    /** Con un solo proveedor, "fallback" significa: el motor elegido falló. Se informa y se cierra. */
                     @Override public void onLocalFallbackRequested(VoiceProvider.Failure reason, String detail) {
-                        DebugLog.e("BellotaVoice", "Fallback solicitado por " + provider.getProviderId()
+                        final String message = motor + " falló (" + describeFailure(reason) + "): "
+                                + (detail == null || detail.trim().isEmpty() ? "sin detalle." : detail.trim());
+                        DebugLog.e("BellotaVoice", "Motor elegido=" + chosen.getProviderId()
                                 + "; motivo=" + reason + (detail == null ? "" : "; detalle=" + detail));
-                        emit("state", VoiceProvider.State.RECONNECTING.name(),
-                                "Conexión interrumpida. Se reintentará automáticamente.", provider.getProviderId());
-                        if (reason == VoiceProvider.Failure.AUTHENTICATION
-                                || reason == VoiceProvider.Failure.QUOTA
-                                || reason == VoiceProvider.Failure.CONFIGURATION) {
-                            handler.post(() -> { emit("state", VoiceProvider.State.CLOSED.name(),
-                                    "La sesión online requiere revisar la vinculación o el límite de consumo. Se reanudó la voz local.", null);
-                                stopSession(true); stopSelf(); });
-                        } else {
-                            VoiceRecognitionService.resume(VoiceSessionService.this);
-                            emit("state", VoiceProvider.State.FALLBACK_LOCAL.name(),
-                                    "OpenAI y Gemini no están disponibles. Bellota continúa con la voz local.", null);
-                            scheduleRetry();
-                        }
+                        handler.post(() -> {
+                            if (manager != holder[0]) return;
+                            closeWithMessage(message, chosen.getProviderId());
+                        });
                     }
                 });
         holder[0] = next;
         manager = next;
         VoiceProvider.SessionConfig config = new VoiceProvider.SessionConfig(
                 locale, voice, instructions, toolsJson, 48000);
-        DebugLog.i("BellotaOnline", "Iniciando manager de proveedores: OpenAI Realtime y Gemini Live; idioma=" + locale + ".");
+        DebugLog.i("BellotaOnline", "Conexión manual solicitada: motor=" + motor + "; idioma=" + locale + ".");
         next.connect(config);
-    }
-
-    private void scheduleRetry() {
-        if (!started) return;
-        handler.removeCallbacks(retryRunnable);
-        long delay = RETRY_DELAYS_MS[Math.min(retryIndex, RETRY_DELAYS_MS.length - 1)];
-        retryIndex = Math.min(retryIndex + 1, RETRY_DELAYS_MS.length - 1);
-        handler.postDelayed(retryRunnable, delay);
     }
 
     private boolean hasInternet() {
@@ -370,50 +394,16 @@ public final class VoiceSessionService extends Service {
 
     private void registerNetworkCallback() {
         if (connectivityManager == null || Build.VERSION.SDK_INT < 24) return;
+        // Solo diagnóstico: Bellota no reconecta por su cuenta. Si la red cae, el motor informa
+        // su propio fallo y la sesión se cierra; el usuario vuelve a conectar manualmente.
         networkCallback = new NetworkCallback() {
-            @Override public void onAvailable(Network network) {
-                handler.post(VoiceSessionService.this::handleNetworkAvailable);
-            }
-            @Override public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
-                if (capabilities != null && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
-                    handler.post(VoiceSessionService.this::handleNetworkAvailable);
-            }
             @Override public void onLost(Network network) {
-                handler.post(() -> {
-                    if (!started) return;
-                    // The old PeerConnection may still report CONNECTED briefly after the
-                    // default network changes. Retire it now so a stale transport cannot
-                    // suppress reconnection when the replacement network becomes available.
-                    handler.removeCallbacks(retryRunnable);
-                    VoiceProviderManager previous = manager;
-                    manager = null;
-                    connecting = false;
-                    synchronized (pendingToolCalls) { pendingToolCalls.clear(); }
-                    clearPersistedPendingCalls();
-                    if (previous != null) previous.disconnect();
-                    emit("state", VoiceProvider.State.RECONNECTING.name(),
-                            "Cambió o se perdió la red. Bellota preparará una conexión nueva.", null);
-                    if (hasInternet()) {
-                        retryIndex = 0;
-                        handler.postDelayed(retryRunnable, 1200L);
-                    } else {
-                        releaseWakeLock();
-                    }
-                });
+                DebugLog.w("BellotaOnline", "Se perdió la red predeterminada mientras el servicio estaba "
+                        + (started ? "activo." : "inactivo."));
             }
         };
         try { connectivityManager.registerDefaultNetworkCallback(networkCallback); }
         catch (RuntimeException ignored) { networkCallback = null; }
-    }
-
-    private void handleNetworkAvailable() {
-        if (!started || !hasInternet()) return;
-        acquireWakeLock();
-        if (manager == null || (!manager.isConnected() && !connecting)) {
-            retryIndex = 0;
-            handler.removeCallbacks(retryRunnable);
-            handler.postDelayed(retryRunnable, 500L);
-        }
     }
 
     private void stopSession(boolean resumeLocal) {
