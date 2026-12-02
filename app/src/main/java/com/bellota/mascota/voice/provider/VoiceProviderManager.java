@@ -271,13 +271,16 @@ public final class VoiceProviderManager {
     private void handleProviderFailure(VoiceProvider provider, long generation,
                                        VoiceProvider.Failure failure, String detail) {
         synchronized (lifecycleLock) {
+            final boolean hasNext;
             synchronized (lock) {
                 if (!sessionStarted || sessionGeneration != generation || activeProvider != provider) return;
                 activeProvider = null;
+                hasNext = nextProviderIndex < providers.size();
                 retirePendingToolCallsLocked();
             }
             dispose(provider);
-            safeNotifyState(VoiceProvider.State.RECONNECTING, safeProviderId(provider),
+            // Con un único proveedor (conexión manual) no hay "siguiente motor": se informa el fallo tal cual.
+            if (hasNext) safeNotifyState(VoiceProvider.State.RECONNECTING, safeProviderId(provider),
                     "El proveedor no pudo continuar; se evaluará el siguiente motor.");
             connectNextProvider(failure, detail == null ? "Fallo del proveedor." : detail, generation);
         }
