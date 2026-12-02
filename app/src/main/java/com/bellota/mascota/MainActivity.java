@@ -827,7 +827,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         out.append("Servicio online foreground: ")
                 .append(VoiceSessionService.isForegroundRunning() ? "SÍ" : "NO").append('\n');
         if (lastOnlineVoiceDetail != null && !lastOnlineVoiceDetail.trim().isEmpty()) {
-            out.append("Detalle último estado: ").append(lastOnlineVoiceDetail).append('\n');
+            out.append("Detalle último estado: ").append(DebugLog.sanitizeForReport(lastOnlineVoiceDetail)).append('\n');
         }
         out.append("\n--- HISTORIAL COMPLETO DE EVENTOS (máx. 700) ---\n");
         String logs = DebugLog.dump();
