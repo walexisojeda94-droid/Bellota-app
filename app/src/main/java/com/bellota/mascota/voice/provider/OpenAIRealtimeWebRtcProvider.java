@@ -5,6 +5,7 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 
+import com.bellota.mascota.core.DebugLog;
 import com.bellota.mascota.voice.auth.BellotaBackendClient;
 import com.bellota.mascota.voice.auth.SecureTokenStore;
 
@@ -54,6 +55,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class OpenAIRealtimeWebRtcProvider implements VoiceProvider {
     private static final String PROVIDER_ID = "openai-realtime-webrtc";
+    private static final String TAG = "BellotaOpenAI";
     private static final String OPENAI_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
     private static final int HTTP_TIMEOUT_MS = 15000;
     private static final int MAX_RECOVERY_ATTEMPTS = 1;
@@ -378,8 +380,11 @@ public final class OpenAIRealtimeWebRtcProvider implements VoiceProvider {
                 if (status < 200 || status >= 300) {
                     Failure failure = status == 401 || status == 403 ? Failure.AUTHENTICATION
                             : status == 429 ? Failure.RATE_LIMIT : status == 402 ? Failure.QUOTA : Failure.PROVIDER;
+                    String snippet = answer == null ? "" : answer.replaceAll("[\\r\\n\\t]+", " ").trim();
+                    if (snippet.length() > 300) snippet = snippet.substring(0, 300);
                     throw new ProviderHttpException(failure, status,
-                            "OpenAI rechazó la negociación WebRTC (HTTP " + status + ").");
+                            "OpenAI rechazó la negociación WebRTC (HTTP " + status + ")"
+                                    + (snippet.isEmpty() ? "." : ": " + snippet));
                 }
                 if (answer.trim().isEmpty()) throw new IOException("OpenAI devolvió una respuesta SDP vacía.");
                 if (closed.get() || attempt != activeAttemptId || currentPeer != peerConnection) return;
@@ -530,8 +535,20 @@ public final class OpenAIRealtimeWebRtcProvider implements VoiceProvider {
                     break;
                 case "error":
                     JSONObject error = event.optJSONObject("error");
+                    String code = error == null ? "" : error.optString("code", "");
                     String message = error == null ? "Error de OpenAI Realtime." : error.optString("message", "Error de OpenAI Realtime.");
-                    fail(Failure.PROVIDER, true, message);
+                    String full = "Error de OpenAI Realtime"
+                            + (code.isEmpty() ? "" : " [" + code + "]") + ": " + message
+                            + (error == null || error.optString("param", "").isEmpty() || "null".equals(error.optString("param", ""))
+                                ? "" : " (param=" + error.optString("param") + ")");
+                    // Errores que no invalidan la sesión (p. ej. cancelar cuando no hay respuesta activa).
+                    if ("response_cancel_not_active".equals(code)
+                            || "conversation_already_has_active_response".equals(code)
+                            || "input_audio_buffer_commit_empty".equals(code)) {
+                        DebugLog.w(TAG, "Evento de error no fatal ignorado: " + full);
+                        break;
+                    }
+                    fail(Failure.PROVIDER, true, full);
                     break;
                 default:
                     break;
@@ -712,6 +729,7 @@ public final class OpenAIRealtimeWebRtcProvider implements VoiceProvider {
     }
 
     private synchronized void fail(Failure failure, boolean recoverable, String detail) {
+        DebugLog.e(TAG, "Fallo " + failure + (recoverable ? " (recuperable)" : " (permanente)") + ": " + detail);
         renewalInProgress.set(false);
         if (closed.get() || retryScheduled.get()) return;
         if (recoverable && retryCount.getAndIncrement() < MAX_RECOVERY_ATTEMPTS) {
@@ -730,7 +748,7 @@ public final class OpenAIRealtimeWebRtcProvider implements VoiceProvider {
             HttpURLConnection connection = activeHttpConnection;
             if (connection != null) connection.disconnect();
             offerSubmitted.set(false);
-            notifyState(State.RECONNECTING, "Fallo transitorio. Se realizará un único intento de recuperación.");
+            notifyState(State.RECONNECTING, "Fallo transitorio (" + detail + "). Se realizará un único intento de recuperación.");
             long delay = failure == Failure.RATE_LIMIT ? 5000L : 1200L;
             mainHandler.removeCallbacks(negotiationTimeout);
             mainHandler.postDelayed(negotiationTimeout, 60000L);
