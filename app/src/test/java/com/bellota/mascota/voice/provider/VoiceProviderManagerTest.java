@@ -33,6 +33,18 @@ public class VoiceProviderManagerTest {
         assertEquals(1, listener.localFallbackCount);
     }
 
+    @Test public void singleProviderFailureReportsFailureWithoutSwitching() {
+        FakeProvider only = new FakeProvider("gemini");
+        RecordingListener listener = new RecordingListener();
+        VoiceProviderManager manager = new VoiceProviderManager(only, null, listener);
+        manager.connect(config());
+        only.fail(VoiceProvider.Failure.AUTHENTICATION);
+        assertEquals(1, only.connectCount);
+        assertNull(manager.getActiveProviderId());
+        assertEquals(1, listener.localFallbackCount);
+        assertEquals(VoiceProvider.Failure.AUTHENTICATION, listener.lastFailure);
+    }
+
     @Test public void disconnectIgnoresLateProviderEvents() {
         FakeProvider primary = new FakeProvider("openai");
         RecordingListener listener = new RecordingListener();
