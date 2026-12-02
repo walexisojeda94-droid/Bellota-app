@@ -61,7 +61,20 @@ public final class DebugLog {
             .append(TIME.format(new Date())).append(' ').append(level).append(' ')
             .append(shortTag).append(" [").append(Thread.currentThread().getName()).append("]: ")
             .append(sanitize(message));
-        if (t != null) line.append(" [excepción=").append(t.getClass().getSimpleName()).append(']');
+        if (t != null) {
+            line.append(" [excepción=").append(t.getClass().getSimpleName());
+            Throwable cause = t;
+            int depth = 0;
+            while (cause != null && depth < 3) {
+                String detail = cause.getMessage();
+                if (detail != null && !detail.trim().isEmpty()) {
+                    line.append(depth == 0 ? ": " : " | causa: ").append(sanitize(detail));
+                }
+                cause = cause.getCause();
+                depth++;
+            }
+            line.append(']');
+        }
         String value = line.toString();
         if (value.length() > MAX_LINE_LENGTH) value = value.substring(0, MAX_LINE_LENGTH) + "…";
         LINES.addLast(value);
