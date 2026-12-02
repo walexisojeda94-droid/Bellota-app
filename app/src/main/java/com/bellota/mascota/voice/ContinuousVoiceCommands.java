@@ -63,20 +63,17 @@ public class ContinuousVoiceCommands {
 
     public void start() {
         if (running) return;
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-                && !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
-            // Si el motor dedicado no existe, probar el proveedor configurado en Android.
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                status("No hay un servicio de reconocimiento de voz disponible en Android.");
-                return;
-            }
-            usingDefaultProvider = true;
-        } else if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+        boolean onDeviceAvailable = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+                && SpeechRecognizer.isOnDeviceRecognitionAvailable(context);
+        boolean providerAvailable = SpeechRecognizer.isRecognitionAvailable(context);
+        if (!onDeviceAvailable && !providerAvailable) {
             status("No hay un servicio de reconocimiento de voz disponible en Android.");
+            DebugLog.e(TAG, "Android no informa un motor on-device ni un servicio de reconocimiento predeterminado.");
             return;
-        } else {
-            usingDefaultProvider = false;
         }
+        // Android 7-11 solo ofrece el servicio configurado por el sistema.
+        // Android 12+ prioriza el motor on-device y cae al proveedor del sistema si hace falta.
+        usingDefaultProvider = !onDeviceAvailable;
 
         DebugLog.i(TAG, "Motores detectados: servicioAndroid="
                 + SpeechRecognizer.isRecognitionAvailable(context)
@@ -181,7 +178,10 @@ public class ContinuousVoiceCommands {
                         + (usingDefaultProvider ? "Android con conexión permitida" : "local on-device") + ").");
             } catch (Exception error) {
                 if (!running || generation != session || recognizer != current) return;
-                status("No se pudo iniciar la escucha: " + error.getClass().getSimpleName() + ".");
+                DebugLog.e(TAG, "startListening lanzó una excepción; locale=" + languageTag()
+                        + "; provider=" + (usingDefaultProvider ? "Android-default" : "on-device") + ".", error);
+                status("No se pudo iniciar la escucha: " + error.getClass().getSimpleName()
+                        + ": " + (error.getMessage() == null ? "sin detalle" : error.getMessage()) + ".");
                 listenAgain(session, 3000L);
             }
         }, delay);
@@ -426,7 +426,6 @@ public class ContinuousVoiceCommands {
             if (!isCurrent(session, source)) return;
             clientErrorCount = 0;
             throttleCount = 0;
-            noMatchCount = 0;
             networkErrorCount = 0;
             ArrayList<String> matches = results == null ? null
                     : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -437,10 +436,22 @@ public class ContinuousVoiceCommands {
                 DebugLog.i(TAG, "Resultado de voz recibido; caracteres=" + recognized.length() + "."); status("Reconocimiento exitoso: transcripción recibida (" + recognized.length() + " caracteres).");
                 if (listener != null && isCurrent(session, source)) listener.onRecognized(recognized);
             } else {
-                noMatchCount++;
+                int failures = ++noMatchCount;
                 DebugLog.w(TAG, "El motor terminó sin devolver candidatos de transcripción; consecutivos="
-                        + noMatchCount + "; provider="
+                        + failures + "; provider="
                         + (usingDefaultProvider ? "Android-default" : "on-device") + ".");
+                if (failures == 3 && !usingDefaultProvider
+                        && SpeechRecognizer.isRecognitionAvailable(context)) {
+                    DebugLog.w(TAG, "Tres resultados vacíos consecutivos en on-device; se probará el proveedor Android.");
+                    switchToDefaultProvider(session);
+                    return;
+                }
+                long delay = failures >= 5 ? 60000L
+                        : Math.min(30000L, 3000L * (1L << Math.min(failures - 1, 3)));
+                status("El motor devolvió una respuesta vacía (" + failures
+                        + " consecutivas). Nueva comprobación en " + (delay / 1000L) + " s.");
+                listenAgain(session, delay);
+                return;
             }
             listenAgain(session, 500L);
         }
