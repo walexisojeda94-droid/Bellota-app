@@ -257,10 +257,19 @@ public class ContinuousVoiceCommands {
                                     return;
                                 } catch (RuntimeException downloadError) {
                                     DebugLog.w(TAG, "No se pudo solicitar descarga del modelo español: "
-                                            + downloadError.getClass().getSimpleName());
+                                            + downloadError.getClass().getSimpleName() + ": "
+                                            + downloadError.getMessage(), downloadError);
                                 }
                             }
-                            status("El servicio de reconocimiento instalado no informa un modelo español local disponible. Revisá los idiomas sin conexión del servicio de voz de Android.");
+                            if (usingDefaultProvider) {
+                                languageCandidates.clear();
+                                languageCandidates.addAll(Arrays.asList("es-AR", "es-419", "es-ES", "es-US", "es"));
+                                languageCandidateIndex = 0;
+                                status("El servicio Android no informó un catálogo de idiomas online. Se probará español (es-AR) permitiendo conexión a Internet.");
+                                listenAgain(session, 250L);
+                                return;
+                            }
+                            status("El motor local no informa un modelo español instalado ni descargable. Se volverá a consultar más tarde.");
                             handler.postDelayed(() -> discoverRecognitionSupport(session),
                                     LANGUAGE_RETRY_DELAY_MS);
                         }
