@@ -174,7 +174,7 @@ public class VoiceRecognitionService extends Service {
                 .setContentText(paused ? "El reconocimiento local está temporalmente pausado."
                         : Build.VERSION.SDK_INT >= 31
                         ? "Audio procesado por el reconocedor del dispositivo."
-                        : "Android 7-11: sin conexión preferido, pero el proveedor puede requerir Internet.")
+                        : "Android 7-11: el proveedor del sistema puede usar Internet.")
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setPriority(Notification.PRIORITY_LOW)
                 .setOngoing(true)
