@@ -70,7 +70,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     private LocalVoice localVoice;
     private boolean onlineVoiceConnecting;
     private volatile android.widget.TextView onlineVoiceStatusView;
-    private volatile android.widget.Button onlineVoiceControlButton;
+    private volatile Runnable onlineEngineRefresh;
+    /** Motor online elegido manualmente ("openai" / "gemini"); null = voz local. */
+    private volatile String selectedOnlineEngine;
     private volatile String lastOnlineVoiceState = VoiceProvider.State.IDLE.name();
     private volatile String lastOnlineVoiceProvider;
     private volatile String lastOnlineVoiceDetail;
@@ -265,7 +267,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         android.widget.TextView status = new android.widget.TextView(this);
         status.setText(!configured
                 ? "Falta configurar BELLOTA_ACCESS_KEY y al menos un proveedor en Cloudflare. La voz local sigue disponible."
-                : paired ? "Clave guardada en este teléfono. La conexión online todavía no está iniciada."
+                : paired ? "Clave guardada en este teléfono. Elegí un motor: OpenAI, Gemini o voz local. La conexión es manual."
                 : "Servicio configurado. Ingresá tu clave fija para vincular este teléfono.");
         status.setTextColor(configured ? 0xFF9ED8C8 : 0xFFFFD18A);
         status.setTextSize(12f);
@@ -274,35 +276,64 @@ public class MainActivity extends Activity implements SensorEventListener {
         statusParams.topMargin = dp(10);
         panel.addView(status, statusParams);
 
+        android.widget.TextView engineTitle = new android.widget.TextView(this);
+        engineTitle.setText("Motor de voz (conexión manual)");
+        engineTitle.setTextColor(0xFFE7EEEE);
+        engineTitle.setTextSize(13f);
+        android.widget.LinearLayout.LayoutParams engineTitleParams = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+        engineTitleParams.topMargin = dp(14);
+        panel.addView(engineTitle, engineTitleParams);
+
+        final android.widget.Button openAiButton = new android.widget.Button(this);
+        final android.widget.Button geminiButton = new android.widget.Button(this);
+        final android.widget.Button localButton = new android.widget.Button(this);
+        panel.addView(openAiButton);
+        panel.addView(geminiButton);
+        panel.addView(localButton);
+
+        final Runnable refreshEngines = () -> {
+            boolean online = onlineVoiceConnecting || VoiceSessionService.isActive(MainActivity.this);
+            String engine = online ? currentOnlineEngine() : "local";
+            boolean canConnect = configured && tokenStore.hasAccessKey();
+            openAiButton.setText(("openai".equals(engine) ? "● " : "") + "OpenAI Realtime");
+            geminiButton.setText(("gemini".equals(engine) ? "● " : "") + "Gemini Live");
+            localButton.setText(("local".equals(engine) ? "● " : "") + "Voz local");
+            openAiButton.setEnabled(canConnect);
+            geminiButton.setEnabled(canConnect);
+            localButton.setEnabled(true);
+        };
+        refreshEngines.run();
+
         android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Voz online de Bellota")
                 .setView(panel)
                 .setNegativeButton("Cerrar", null)
                 .setPositiveButton(paired ? "Desvincular" : "Vincular", null)
-                .setNeutralButton((onlineVoiceConnecting || VoiceSessionService.isActive(this)) ? "Desconectar" : "Conectar", null)
                 .create();
         dialog.setOnDismissListener(ignored -> {
             if (onlineVoiceStatusView == status) onlineVoiceStatusView = null;
-            if (onlineVoiceControlButton == dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL))
-                onlineVoiceControlButton = null;
+            onlineEngineRefresh = null;
         });
         dialog.setOnShowListener(ignored -> {
             android.widget.Button primary = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
-            android.widget.Button online = dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL);
             onlineVoiceStatusView = status;
-            onlineVoiceControlButton = online;
+            onlineEngineRefresh = refreshEngines;
             primary.setEnabled(configured);
-            online.setEnabled(configured && paired);
-            if (paired && VoiceSessionService.isActive(this)) {
+            refreshEngines.run();
+            if (paired && (onlineVoiceConnecting || VoiceSessionService.isActive(this))) {
                 status.setText(currentOnlineVoiceStatusText());
-                online.setText("Desconectar");
+            } else if (paired && lastOnlineVoiceDetail != null
+                    && VoiceProvider.State.CLOSED.name().equals(lastOnlineVoiceState)) {
+                // Muestra el resultado del último intento manual para ver dónde falló.
+                status.setText("Último intento: " + lastOnlineVoiceDetail);
+                status.setTextColor(isOnlineFailureMessage(lastOnlineVoiceDetail) ? 0xFFFFA6A6 : 0xFF9ED8C8);
             }
 
             primary.setOnClickListener(v -> {
                 if (paired) {
                     if (onlineVoiceConnecting || VoiceSessionService.isActive(this)) disconnectOnlineVoice();
                     primary.setEnabled(false);
-                    online.setEnabled(false);
                     status.setText("Quitando la clave guardada en este teléfono...");
                     status.setTextColor(0xFF9ED8C8);
                     new Thread(() -> {
@@ -325,7 +356,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                             if (isFinishing() || isDestroyed()) return;
                             status.setText(result);
                             status.setTextColor(revoked ? 0xFF9ED8C8 : 0xFFFFA6A6);
-                            online.setEnabled(false);
+                            refreshEngines.run();
                             if (revoked) {
                                 dialog.dismiss();
                                 android.widget.Toast.makeText(MainActivity.this,
@@ -377,7 +408,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                             explanation.setText("Este teléfono ya tiene guardada la clave fija de Bellota.");
                             primary.setText("Vinculado");
                             primary.setEnabled(false);
-                            online.setEnabled(true);
+                            refreshEngines.run();
                         } else {
                             primary.setEnabled(true);
                         }
@@ -385,32 +416,63 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }, "Bellota-Pairing").start();
             });
 
-            online.setOnClickListener(v -> {
-                if (onlineVoiceConnecting || VoiceSessionService.isActive(this)) {
-                    disconnectOnlineVoice();
-                    status.setText("Voz online desconectada. Se reanudó la escucha local.");
-                    online.setText("Conectar");
-                    return;
-                }
-                online.setEnabled(false);
-                status.setText("Iniciando OpenAI Realtime por WebRTC...");
+            openAiButton.setOnClickListener(v ->
+                    selectOnlineEngine(VoiceSessionService.PROVIDER_OPENAI, backendUrl, status, refreshEngines));
+            geminiButton.setOnClickListener(v ->
+                    selectOnlineEngine(VoiceSessionService.PROVIDER_GEMINI, backendUrl, status, refreshEngines));
+            localButton.setOnClickListener(v -> {
+                boolean wasOnline = onlineVoiceConnecting || VoiceSessionService.isActive(this);
+                selectedOnlineEngine = null;
+                lastOnlineVoiceState = VoiceProvider.State.IDLE.name();
+                lastOnlineVoiceProvider = null;
+                lastOnlineVoiceDetail = null;
+                disconnectOnlineVoice(); // el servicio devuelve la escucha al reconocimiento local
+                if (!wasOnline) startVoiceCommands();
+                status.setText("Voz local activa. Bellota escucha con el reconocimiento del teléfono.");
                 status.setTextColor(0xFF9ED8C8);
-                connectOnlineVoice(backendUrl, status, online);
+                refreshEngines.run();
             });
         });
         dialog.show();
     }
 
-    private void connectOnlineVoice(String backendUrl, android.widget.TextView status,
-                                    android.widget.Button onlineButton) {
+    private static String engineLabel(String engine) {
+        return VoiceSessionService.PROVIDER_GEMINI.equals(engine) ? "Gemini Live" : "OpenAI Realtime";
+    }
+
+    private String currentOnlineEngine() {
+        String chosen = selectedOnlineEngine;
+        if (chosen != null) return chosen;
+        String provider = lastOnlineVoiceProvider;
+        return provider != null && provider.toLowerCase(Locale.ROOT).contains("gemini")
+                ? VoiceSessionService.PROVIDER_GEMINI : VoiceSessionService.PROVIDER_OPENAI;
+    }
+
+    private static boolean isOnlineFailureMessage(String detail) {
+        if (detail == null) return false;
+        String text = detail.toLowerCase(Locale.ROOT);
+        return text.contains("falló") || text.contains("no pudo") || text.contains("no hay conexión")
+                || text.contains("no se pudo");
+    }
+
+    /** Conexión manual: conecta únicamente el motor elegido; si falla, se informa y no se prueba otro. */
+    private void selectOnlineEngine(String engine, String backendUrl, android.widget.TextView status,
+                                    Runnable refresh) {
+        status.setText("Conectando manualmente con " + engineLabel(engine) + "...");
+        status.setTextColor(0xFF9ED8C8);
+        connectOnlineVoice(backendUrl, engine, status);
+        refresh.run();
+    }
+
+    private void connectOnlineVoice(String backendUrl, String engine, android.widget.TextView status) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             status.setText("Falta el permiso de micrófono.");
-            onlineButton.setEnabled(true);
+            status.setTextColor(0xFFFFA6A6);
             return;
         }
         if (!soundEnabled) {
             status.setText("Activá el sonido de Bellota para iniciar la voz online.");
-            onlineButton.setEnabled(true);
+            status.setTextColor(0xFFFFA6A6);
             return;
         }
         try {
@@ -422,18 +484,20 @@ public class MainActivity extends Activity implements SensorEventListener {
                         ? " Bellota está dormida: mantené silencio y no ejecutes herramientas hasta escuchar que el usuario te llama diciendo Bellota. Si te llama por tu nombre, despertá y continuá la conversación normalmente."
                         : "")
                     + (conversationEngine == null ? "" : conversationEngine.memoryContextForOnline());
+            selectedOnlineEngine = engine;
+            lastOnlineVoiceProvider = null;
+            lastOnlineVoiceDetail = null;
+            lastOnlineVoiceState = VoiceProvider.State.REQUESTING_CREDENTIAL.name();
             onlineVoiceConnecting = true;
             VoiceRecognitionService.stop(this);
             VoiceSessionService.start(getApplicationContext(), backendUrl, instructions,
-                    tools.toString(), "marin", "es-AR");
-            status.setText("Iniciando OpenAI Realtime en el servicio persistente...");
-            onlineButton.setText("Desconectar");
-            onlineButton.setEnabled(true);
+                    tools.toString(), "marin", "es-AR", engine);
         } catch (Exception error) {
             onlineVoiceConnecting = false;
+            selectedOnlineEngine = null;
             VoiceRecognitionService.resume(this);
-            status.setText("No se pudo iniciar OpenAI Realtime: " + error.getMessage());
-            onlineButton.setEnabled(true);
+            status.setText("No se pudo iniciar " + engineLabel(engine) + ": " + error.getMessage());
+            status.setTextColor(0xFFFFA6A6);
         }
     }
 
@@ -456,6 +520,8 @@ public class MainActivity extends Activity implements SensorEventListener {
             else if (VoiceProvider.State.CLOSED.name().equals(state)) {
                 onlineVoiceConnecting = false;
                 localRecognitionPaused = false;
+                // Cerrada la sesión, el motor activo vuelve a ser la voz local (el motivo queda en el detalle).
+                if (!VoiceSessionService.isActive(MainActivity.this)) selectedOnlineEngine = null;
             }
             DebugLog.i("BellotaOnlineVoice", "estado=" + state
                     + "; proveedor=" + (provider == null ? "desconocido" : provider)
@@ -464,14 +530,12 @@ public class MainActivity extends Activity implements SensorEventListener {
                 android.widget.TextView statusView = onlineVoiceStatusView;
                 if (statusView != null && statusView.isAttachedToWindow())
                     statusView.setText(currentOnlineVoiceStatusText());
-                android.widget.Button control = onlineVoiceControlButton;
-                if (control != null && control.isAttachedToWindow()) {
-                    boolean active = !VoiceProvider.State.CLOSED.name().equals(state)
-                            && VoiceSessionService.isActive(MainActivity.this);
-                    control.setText(active ? "Desconectar" : "Conectar");
-                    control.setEnabled(getString(R.string.backend_base_url).trim().startsWith("https://")
-                            && new SecureTokenStore(getApplicationContext()).hasAccessKey());
+                if (statusView != null && statusView.isAttachedToWindow()) {
+                    boolean failed = VoiceProvider.State.CLOSED.name().equals(state) && isOnlineFailureMessage(detail);
+                    statusView.setTextColor(failed ? 0xFFFFA6A6 : 0xFF9ED8C8);
                 }
+                Runnable refresh = onlineEngineRefresh;
+                if (refresh != null) refresh.run();
             });
             return;
         }
@@ -532,8 +596,9 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private String formatOnlineVoiceStatus(String state, String provider, String detail) {
-        String motor = provider != null && provider.toLowerCase(Locale.ROOT).contains("gemini")
-                ? "Gemini Live" : "OpenAI Realtime";
+        String motor = provider != null
+                ? (provider.toLowerCase(Locale.ROOT).contains("gemini") ? "Gemini Live" : "OpenAI Realtime")
+                : engineLabel(currentOnlineEngine());
         if (VoiceProvider.State.REQUESTING_CREDENTIAL.name().equals(state))
             return "Solicitando credencial segura de " + motor + "...";
         if (VoiceProvider.State.CONNECTING.name().equals(state))
