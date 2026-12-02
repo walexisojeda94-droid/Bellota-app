@@ -78,6 +78,13 @@ public class ContinuousVoiceCommands {
             usingDefaultProvider = false;
         }
 
+        DebugLog.i(TAG, "Motores detectados: servicioAndroid="
+                + SpeechRecognizer.isRecognitionAvailable(context)
+                + "; motorOnDevice="
+                + (android.os.Build.VERSION.SDK_INT >= 31
+                    && SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
+                + "; proveedorElegido=" + (usingDefaultProvider ? "predeterminadoAndroid" : "on-device")
+                + "; api=" + android.os.Build.VERSION.SDK_INT + ".");
         running = true;
         languageCandidateIndex = 0;
         clientErrorCount = 0;
@@ -103,9 +110,10 @@ public class ContinuousVoiceCommands {
             running = false;
             generation++;
             releaseRecognizer();
-            status(android.os.Build.VERSION.SDK_INT >= 31
-                    ? "No hay un reconocedor de voz local disponible en este dispositivo."
-                    : "No se pudo crear el reconocedor: " + error.getClass().getSimpleName() + ".");
+            DebugLog.e(TAG, "Falló la inicialización del reconocedor; proveedor="
+                    + (usingDefaultProvider ? "predeterminadoAndroid" : "on-device"), error);
+            status("No se pudo inicializar el reconocedor: " + error.getClass().getSimpleName()
+                    + ": " + (error.getMessage() == null ? "sin detalle" : error.getMessage()) + ".");
         }
     }
 
@@ -129,6 +137,9 @@ public class ContinuousVoiceCommands {
             created = SpeechRecognizer.createSpeechRecognizer(context);
         }
         recognizer = created;
+        DebugLog.i(TAG, "Instancia de motor creada: proveedor="
+                + (useDefaultProvider ? "servicio predeterminado de Android" : "on-device dedicado")
+                + "; api=" + android.os.Build.VERSION.SDK_INT + ".");
         created.setRecognitionListener(new SessionListener(session, created));
     }
 
@@ -158,13 +169,16 @@ public class ContinuousVoiceCommands {
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag());
                 intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
-                intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+                boolean preferOffline = !usingDefaultProvider;
+                intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline);
                 intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
 
                 DebugLog.i(TAG, "startListening: locale=" + languageTag()
-                        + "; offlinePreferred=true; generation=" + session + ".");
+                        + "; provider=" + (usingDefaultProvider ? "android-default" : "on-device")
+                        + "; offlinePreferred=" + preferOffline + "; generation=" + session + ".");
                 current.startListening(intent);
-                status("Escucha solicitada en español (" + languageTag() + ", sin conexión preferido).");
+                status("Escucha solicitada en español (" + languageTag() + "; motor "
+                        + (usingDefaultProvider ? "Android con conexión permitida" : "local on-device") + ").");
             } catch (Exception error) {
                 if (!running || generation != session || recognizer != current) return;
                 status("No se pudo iniciar la escucha: " + error.getClass().getSimpleName() + ".");
@@ -183,7 +197,7 @@ public class ContinuousVoiceCommands {
         Intent supportIntent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         supportIntent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        supportIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        supportIntent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !usingDefaultProvider);
         try {
             recognizer.checkRecognitionSupport(supportIntent, context.getMainExecutor(),
                     new RecognitionSupportCallback() {
@@ -191,6 +205,11 @@ public class ContinuousVoiceCommands {
                             if (!running || generation != session || recognizer == null) return;
                             List<String> installed = support == null ? null
                                     : support.getInstalledOnDeviceLanguages();
+                            DebugLog.i(TAG, "Compatibilidad motor=" + (usingDefaultProvider
+                                    ? "Android-default" : "on-device")
+                                    + "; idiomasLocales=" + (installed == null ? "null" : installed.toString())
+                                    + "; idiomasOnDeviceAdmitidos=" + (support == null ? "null"
+                                        : support.getSupportedOnDeviceLanguages().toString()) + ".");
                             List<String> selected = VoiceRecognitionPolicy.orderedSpanishLanguages(installed);
                             if (!selected.isEmpty()) {
                                 languageCandidates.clear();
@@ -200,6 +219,20 @@ public class ContinuousVoiceCommands {
                                         + selected.size() + ". Primera variante: " + languageTag() + ".");
                                 listenAgain(session, 250L);
                                 return;
+                            }
+
+                            if (usingDefaultProvider && support != null) {
+                                List<String> online = VoiceRecognitionPolicy.orderedSpanishLanguages(
+                                        support.getOnlineLanguages());
+                                if (!online.isEmpty()) {
+                                    languageCandidates.clear();
+                                    languageCandidates.addAll(online);
+                                    languageCandidateIndex = 0;
+                                    status("El servicio Android admite reconocimiento online en español: "
+                                            + online.toString() + ". Se permite conexión a Internet.");
+                                    listenAgain(session, 250L);
+                                    return;
+                                }
                             }
 
                             if (!usingDefaultProvider && SpeechRecognizer.isRecognitionAvailable(context)) {
@@ -235,6 +268,7 @@ public class ContinuousVoiceCommands {
                         @Override public void onError(int error) {
                             if (!running || generation != session) return;
                             DebugLog.w(TAG, "checkRecognitionSupport falló: " + error
+                                    + "; proveedor=" + (usingDefaultProvider ? "Android-default" : "on-device")
                                     + "; se probará el proveedor alternativo si está disponible.");
                             if (!usingDefaultProvider && SpeechRecognizer.isRecognitionAvailable(context)) {
                                 switchToDefaultProvider(session);
@@ -245,7 +279,7 @@ public class ContinuousVoiceCommands {
                     });
         } catch (RuntimeException error) {
             DebugLog.w(TAG, "No se pudo consultar compatibilidad de idiomas: "
-                    + error.getClass().getSimpleName());
+                    + error.getClass().getSimpleName() + ": " + error.getMessage(), error);
             if (!usingDefaultProvider && SpeechRecognizer.isRecognitionAvailable(context))
                 switchToDefaultProvider(session);
             else
@@ -398,18 +432,28 @@ public class ContinuousVoiceCommands {
                     : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
             if (matches != null && !matches.isEmpty()
                     && matches.get(0) != null && !matches.get(0).trim().isEmpty()) {
+                noMatchCount = 0;
                 String recognized = matches.get(0).trim();
                 DebugLog.i(TAG, "Resultado de voz recibido; caracteres=" + recognized.length() + "."); status("Reconocimiento exitoso: transcripción recibida (" + recognized.length() + " caracteres).");
                 if (listener != null && isCurrent(session, source)) listener.onRecognized(recognized);
+            } else {
+                noMatchCount++;
+                DebugLog.w(TAG, "El motor terminó sin devolver candidatos de transcripción; consecutivos="
+                        + noMatchCount + "; provider="
+                        + (usingDefaultProvider ? "Android-default" : "on-device") + ".");
             }
             listenAgain(session, 500L);
         }
 
         @Override public void onError(int error) {
             if (!isCurrent(session, source)) return;
+            boolean preferOffline = !usingDefaultProvider;
             DebugLog.w(TAG, "onError=" + error + " (" + errorName(error)
-                    + "); locale=" + languageTag() + "; offlinePreferred=true.");
-            status("Error de reconocimiento: " + errorName(error) + " (código " + error + ").");
+                    + "); locale=" + languageTag()
+                    + "; provider=" + (usingDefaultProvider ? "Android-default" : "on-device")
+                    + "; offlinePreferred=" + preferOffline + "; generation=" + session + ".");
+            status("Error de reconocimiento: " + errorName(error) + " (código " + error
+                    + "); motor=" + (usingDefaultProvider ? "Android" : "local") + ".");
 
             if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                 running = false;
@@ -452,10 +496,25 @@ public class ContinuousVoiceCommands {
                 return;
             }
 
-            if (error == SpeechRecognizer.ERROR_NO_MATCH
-                    || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                long delay = Math.min(10000L, 1500L * (1L << Math.min(noMatchCount++, 3)));
+            if (error == SpeechRecognizer.ERROR_NO_MATCH) {
+                int failures = ++noMatchCount;
+                if (failures == 3 && !usingDefaultProvider
+                        && SpeechRecognizer.isRecognitionAvailable(context)) {
+                    DebugLog.w(TAG, "Tres errores NO_MATCH consecutivos en on-device; se probará el proveedor Android sin forzar offline.");
+                    switchToDefaultProvider(session);
+                    return;
+                }
+                long delay = failures >= 5 ? 60000L
+                        : Math.min(30000L, 3000L * (1L << Math.min(failures - 1, 3)));
+                status("El motor no pudo obtener una transcripción (" + failures
+                        + " fallos consecutivos). Próxima comprobación en "
+                        + (delay / 1000L) + " s; el servicio seguirá disponible.");
                 listenAgain(session, delay);
+                return;
+            }
+
+            if (error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                listenAgain(session, 1200L);
                 return;
             }
 
