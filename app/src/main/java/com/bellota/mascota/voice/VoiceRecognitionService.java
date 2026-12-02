@@ -31,6 +31,7 @@ public class VoiceRecognitionService extends Service {
 
     private ContinuousVoiceCommands recognizer;
     private static volatile boolean startRequested;
+    private static volatile boolean foregroundRunning;
     private boolean foregroundStarted;
     private boolean paused;
 
@@ -44,6 +45,10 @@ public class VoiceRecognitionService extends Service {
 
     public static void resume(Context context) {
         startServiceAction(context, ACTION_RESUME);
+    }
+
+    public static boolean isForegroundRunning() {
+        return foregroundRunning;
     }
 
     public static void stop(Context context) {
@@ -69,6 +74,9 @@ public class VoiceRecognitionService extends Service {
             }
         } catch (RuntimeException startError) {
             startRequested = wasRequested;
+            com.bellota.mascota.core.DebugLog.initialize(context.getApplicationContext());
+            com.bellota.mascota.core.DebugLog.e("BellotaRecognitionService",
+                    "Android rechazó la orden de servicio " + action + ".", startError);
             throw startError;
         }
     }
@@ -76,6 +84,7 @@ public class VoiceRecognitionService extends Service {
     @Override public void onCreate() {
         super.onCreate();
         com.bellota.mascota.core.DebugLog.initialize(getApplicationContext());
+        foregroundRunning = false;
         com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Servicio de reconocimiento creado.");
         startRequested = true;
         createNotificationChannel();
@@ -93,6 +102,7 @@ public class VoiceRecognitionService extends Service {
             stopRecognition();
             stopForeground(true);
             foregroundStarted = false;
+            foregroundRunning = false;
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -102,6 +112,7 @@ public class VoiceRecognitionService extends Service {
             stopRecognition();
             stopForeground(true);
             foregroundStarted = false;
+            foregroundRunning = false;
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -133,8 +144,19 @@ public class VoiceRecognitionService extends Service {
 
     private void ensureForeground() {
         if (foregroundStarted) return;
-        startForeground(NOTIFICATION_ID, buildNotification());
-        foregroundStarted = true;
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification());
+            foregroundStarted = true;
+            foregroundRunning = true;
+            com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService",
+                    "Foreground de reconocimiento iniciado correctamente.");
+        } catch (RuntimeException error) {
+            foregroundStarted = false;
+            foregroundRunning = false;
+            com.bellota.mascota.core.DebugLog.e("BellotaRecognitionService",
+                    "Android no permitió iniciar el foreground de reconocimiento.", error);
+            throw error;
+        }
     }
 
     private Notification buildNotification() {
@@ -183,6 +205,7 @@ public class VoiceRecognitionService extends Service {
             sendStatus("Reconocimiento detenido: Android no concedió permiso de micrófono.");
             stopForeground(true);
             foregroundStarted = false;
+            foregroundRunning = false;
             stopSelf();
             return;
         }
@@ -223,6 +246,8 @@ public class VoiceRecognitionService extends Service {
     @Override public void onDestroy() {
         com.bellota.mascota.core.DebugLog.i("BellotaRecognitionService", "Servicio de reconocimiento detenido.");
         stopRecognition();
+        foregroundStarted = false;
+        foregroundRunning = false;
         startRequested = false;
         super.onDestroy();
     }
