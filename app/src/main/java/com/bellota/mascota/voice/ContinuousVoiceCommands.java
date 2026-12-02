@@ -93,7 +93,7 @@ public class ContinuousVoiceCommands {
         try {
             createRecognizer(session, usingDefaultProvider);
             status(usingDefaultProvider
-                    ? "Usando el servicio de reconocimiento configurado en Android; se prioriza el modelo descargado y se solicita funcionamiento sin conexión. Idioma inicial: " + languageTag() + "."
+                    ? "Usando el servicio de reconocimiento configurado en Android; se permite conexión a Internet cuando el proveedor la necesita. Idioma inicial: " + languageTag() + "."
                     : VoiceRecognitionPolicy.descriptionForApi(android.os.Build.VERSION.SDK_INT)
                             + " Idioma inicial: " + languageTag() + ".");
             if (android.os.Build.VERSION.SDK_INT >= 33) {
@@ -337,7 +337,7 @@ public class ContinuousVoiceCommands {
                         languageCandidateIndex = 0;
                         status("El servicio de Android anuncia " + selected.size()
                                 + " variantes españolas. Primera opción: " + languageTag()
-                                + ". Se solicitará reconocimiento sin conexión cuando el proveedor lo permita.");
+                                + ". Se permitirá conexión a Internet si el proveedor la necesita.");
                     } else {
                         status("Android no informó sus idiomas compatibles. Se probarán las variantes españolas habituales sin usar el idioma del teléfono.");
                     }
@@ -385,7 +385,7 @@ public class ContinuousVoiceCommands {
         languageCandidateIndex = 0;
         if (!usingDefaultProvider && SpeechRecognizer.isRecognitionAvailable(context)) {
             // Segundo intento: proveedor elegido por Android (por ejemplo, Servicios de voz de Google).
-            // EXTRA_PREFER_OFFLINE sigue activo, pero Android puede requerir red según el proveedor.
+            // El proveedor predeterminado permite conexión cuando el reconocimiento local falla.
             restarting = true;
             status("El motor local dedicado no acepta las variantes españolas. Probando el servicio de voz configurado en Android con el idioma descargado " + languageTag() + ".");
             handler.postDelayed(() -> {
