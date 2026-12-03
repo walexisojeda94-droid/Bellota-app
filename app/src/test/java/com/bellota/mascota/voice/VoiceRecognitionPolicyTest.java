@@ -4,16 +4,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class VoiceRecognitionPolicyTest {
-    @Test public void api24And27PreferOfflineButCannotGuaranteeIt() {
+    @Test public void api24And27UseDefaultProviderWithoutForcingOffline() {
         assertEquals(VoiceRecognitionPolicy.Mode.OFFLINE_PREFERRED_PROVIDER,
                 VoiceRecognitionPolicy.modeForApi(24));
         assertEquals(VoiceRecognitionPolicy.Mode.OFFLINE_PREFERRED_PROVIDER,
                 VoiceRecognitionPolicy.modeForApi(27));
-        assertTrue(VoiceRecognitionPolicy.shouldPreferOffline(24));
-        assertTrue(VoiceRecognitionPolicy.shouldPreferOffline(27));
+        assertFalse(VoiceRecognitionPolicy.shouldPreferOffline(24));
+        assertFalse(VoiceRecognitionPolicy.shouldPreferOffline(27));
         assertFalse(VoiceRecognitionPolicy.usesDedicatedOnDeviceRecognizer(24));
         assertFalse(VoiceRecognitionPolicy.usesDedicatedOnDeviceRecognizer(27));
-        assertTrue(VoiceRecognitionPolicy.descriptionForApi(27).contains("puede requerir Internet"));
+        assertTrue(VoiceRecognitionPolicy.descriptionForApi(27).contains("permite conexión a Internet"));
     }
 
     @Test public void api31RequiresDedicatedOnDeviceRecognizer() {
