@@ -82,6 +82,7 @@ public final class VoiceSessionService extends Service {
     private volatile boolean started;
     private boolean connecting;
     private boolean foreground;
+    private boolean skipProviderConnectionForLifecycleTest;
 
     public static void start(Context context, String backendUrl, String instructions,
                              String toolsJson, String voice, String locale) {
@@ -91,6 +92,18 @@ public final class VoiceSessionService extends Service {
     /** Conexión manual: se conecta únicamente el motor indicado, sin failover ni reintentos automáticos. */
     public static void start(Context context, String backendUrl, String instructions,
                              String toolsJson, String voice, String locale, String providerChoice) {
+        startInternal(context, backendUrl, instructions, toolsJson, voice, locale, providerChoice, false);
+    }
+
+    /** Starts an isolated lifecycle-test session without opening a real provider connection. */
+    static void startForLifecycleTest(Context context, String backendUrl, String instructions,
+                                      String toolsJson, String voice, String locale) {
+        startInternal(context, backendUrl, instructions, toolsJson, voice, locale, PROVIDER_OPENAI, true);
+    }
+
+    private static void startInternal(Context context, String backendUrl, String instructions,
+                                      String toolsJson, String voice, String locale,
+                                      String providerChoice, boolean skipProviderConnection) {
         Intent intent = new Intent(context, VoiceSessionService.class);
         intent.setAction(ACTION_START);
         intent.putExtra(EXTRA_BACKEND_URL, backendUrl);
@@ -99,14 +112,24 @@ public final class VoiceSessionService extends Service {
         intent.putExtra(EXTRA_VOICE, voice);
         intent.putExtra(EXTRA_LOCALE, locale);
         intent.putExtra(EXTRA_PROVIDER_CHOICE, PROVIDER_GEMINI.equals(providerChoice) ? PROVIDER_GEMINI : PROVIDER_OPENAI);
+        intent.putExtra("lifecycle_test_skip_provider", skipProviderConnection);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
         else context.startService(intent);
     }
 
     public static void restoreIfActive(Context context) {
+        restoreIfActiveInternal(context, false);
+    }
+
+    static void restoreIfActiveForLifecycleTest(Context context) {
+        restoreIfActiveInternal(context, true);
+    }
+
+    private static void restoreIfActiveInternal(Context context, boolean skipProviderConnection) {
         if (!isActive(context)) return;
         Intent intent = new Intent(context, VoiceSessionService.class);
         intent.setAction("com.bellota.mascota.voice.session.RESTORE");
+        intent.putExtra("lifecycle_test_skip_provider", skipProviderConnection);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent);
         else context.startService(intent);
     }
@@ -175,6 +198,8 @@ public final class VoiceSessionService extends Service {
         // Promote before branching so no early return can violate Android 8+'s deadline.
         ensureForeground();
         String action = intent == null ? ACTION_START : intent.getAction();
+        skipProviderConnectionForLifecycleTest = intent != null
+                && intent.getBooleanExtra("lifecycle_test_skip_provider", false);
         if (ACTION_STOP.equals(action)) {
             stopSession(true);
             stopSelf();
@@ -226,7 +251,10 @@ public final class VoiceSessionService extends Service {
         // is stopped only after an online provider reports CONNECTED.
         // Una elección explícita del usuario siempre reemplaza la sesión anterior.
         boolean explicitStart = intent != null && ACTION_START.equals(action);
-        if (explicitStart || manager == null) connectFreshManager();
+        if (explicitStart || manager == null) {
+            if (!skipProviderConnectionForLifecycleTest) connectFreshManager();
+            else DebugLog.i("BellotaOnline", "Sesión de ciclo de vida restaurada sin abrir un motor real.");
+        }
         return START_STICKY;
     }
 
