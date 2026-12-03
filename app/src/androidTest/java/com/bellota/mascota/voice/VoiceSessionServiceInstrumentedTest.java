@@ -38,7 +38,7 @@ public class VoiceSessionServiceInstrumentedTest {
         try {
             VoiceRecognitionService.stop(context);
 
-            VoiceSessionService.start(context, "https://127.0.0.1:1",
+            VoiceSessionService.startForLifecycleTest(context, "https://127.0.0.1:1",
                     "Sos Bellota. Prueba de ciclo de vida.", "[]", "marin", "es-AR");
             assertTrue("El servicio foreground no llegó a iniciarse.",
                     waitFor(VoiceSessionService::isServiceRunning, 10000L));
@@ -50,7 +50,7 @@ public class VoiceSessionServiceInstrumentedTest {
             assertTrue("La configuración cifrada no quedó disponible para recuperación.",
                     VoiceSessionService.isActive(context));
 
-            VoiceSessionService.restoreIfActive(context);
+            VoiceSessionService.restoreIfActiveForLifecycleTest(context);
             assertTrue("El servicio no pudo reconstruirse desde la configuración cifrada.",
                     waitFor(VoiceSessionService::isServiceRunning, 10000L));
 
@@ -70,7 +70,7 @@ public class VoiceSessionServiceInstrumentedTest {
         VoiceSessionConfigStore configStore = new VoiceSessionConfigStore(context);
         try {
             VoiceRecognitionService.stop(context);
-            VoiceSessionService.start(context, "https://127.0.0.1:1",
+            VoiceSessionService.startForLifecycleTest(context, "https://127.0.0.1:1",
                     "Sos Bellota. Prueba de recuperación del proceso.", "[]", "marin", "es-AR");
             assertTrue("El servicio foreground no llegó a iniciarse para la prueba de recuperación.",
                     waitFor(VoiceSessionService::isServiceRunning, 10000L));
@@ -84,7 +84,7 @@ public class VoiceSessionServiceInstrumentedTest {
             assertTrue("El estado recuperable se perdió durante el cierre inesperado.",
                     VoiceSessionService.isActive(context));
 
-            VoiceSessionService.restoreIfActive(context);
+            VoiceSessionService.restoreIfActiveForLifecycleTest(context);
             assertTrue("No se pudo recuperar la sesión persistida después del cierre. Diagnóstico: " + DebugLog.dump(),
                     waitFor(VoiceSessionService::isServiceRunning, 10000L));
         } finally {
